@@ -17,7 +17,7 @@ namespace SudosPseudoScience
 		public const string NAME = "Sudo's Pseudo Science";
 		public const string AUTHOR = "sudokek";
 		// Shown at the bottom of the settings window. Keep SudosPseudoScience.version and AssemblyInfo in step with it.
-		public const string VERSION = "0.12-Beta";
+		public const string VERSION = "1.0";
 		public const string ICONS = "SudosPseudoScience/Icons/";
 	}
 

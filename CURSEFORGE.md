@@ -44,7 +44,7 @@ A little wizard's flask on the toolbar. It sparkles and bubbles while the mod is
 
 - ToolbarController and ClickThroughBlocker, for the toolbar button and settings window. Both are on CKAN.
 
-Without them it still works, using the settings in GameData/SudosPseudoScience/PluginData/settings.cfg, and a message at the main menu says so.
+Without them it still works, using the settings in GameData/SudosPseudoScience/PluginData/settings.cfg. First launch will give you default settings.
 
 ## Installing
 
