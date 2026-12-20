@@ -7,7 +7,6 @@ using KSP.Localization;
 using KSP.UI;
 using KSP.UI.Screens;
 using KSP.UI.Screens.Flight.Dialogs;
-using ToolbarControl_NS;
 using UnityEngine;
 
 namespace SudosPseudoScience
@@ -20,17 +19,6 @@ namespace SudosPseudoScience
 		// Shown at the bottom of the settings window. Keep SudosPseudoScience.version and AssemblyInfo in step with it.
 		public const string VERSION = "0.11-Beta";
 		public const string ICONS = "SudosPseudoScience/Icons/";
-	}
-
-	// Lets the player choose the stock toolbar, Blizzy's toolbar or both, here or in ToolbarControl's own settings.
-	// The button starts on the stock toolbar and can't be left on neither, since it's the only way into the settings.
-	[KSPAddon(KSPAddon.Startup.MainMenu, true)]
-	public class RegisterToolbar : MonoBehaviour
-	{
-		void Start()
-		{
-			ToolbarControl.RegisterMod(Mod.ID, Mod.NAME, false, true, false);
-		}
 	}
 
 	// One line of the window: an experiment on this vessel and what it's doing.
@@ -112,7 +100,9 @@ namespace SudosPseudoScience
 		// What "Send results home" is doing, for the window. Empty while there's nothing to say.
 		public string Sending = "";
 
-		ToolbarControl toolbar;
+		// ToolbarController's button, kept as a plain MonoBehaviour so this class still loads without ToolbarController
+		// (see Bridge). Null while it isn't installed.
+		MonoBehaviour toolbar;
 		Window window;
 		float nextScan;
 		float nextSave;
@@ -164,18 +154,21 @@ namespace SudosPseudoScience
 			if (sendDataToLab == null)
 				Debug.LogWarning("[SudosPseudoScience] The game's sendDataToLab wasn't found: copies won't be run for a lab.");
 
-			// ToolbarControl's own stock button, so animation frames can go straight to it.
-			stockButton = typeof(ToolbarControl).GetField("stockButton", hidden);
-			stockActive = typeof(ToolbarControl).GetField("stockActive", hidden);
-			if (stockButton == null || stockActive == null)
-				Debug.LogWarning("[SudosPseudoScience] This ToolbarController is different: the stock button won't animate.");
+			// Without ToolbarController there's no button, so no window: the mod runs on settings.cfg.
+			if (Optional.Toolbar)
+			{
+				// ToolbarControl's own stock button, so animation frames can go straight to it.
+				Type button = Bridge.ButtonType();
+				stockButton = button.GetField("stockButton", hidden);
+				stockActive = button.GetField("stockActive", hidden);
+				if (stockButton == null || stockActive == null)
+					Debug.LogWarning("[SudosPseudoScience] This ToolbarController is different: the stock button won't animate.");
 
-			toolbar = gameObject.AddComponent<ToolbarControl>();
-			toolbar.AddToAllToolbars(OpenWindow, CloseWindow,
-				ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW,
-				Mod.ID, "sudosPseudoScienceButton", Icons.Large(Settings.Enabled, 0), Icons.Small(Settings.Enabled, 0),
-				Mod.NAME + ": click for settings, right-click to switch on or off");
-			toolbar.AddLeftRightClickCallbacks(null, ToggleEnabled);
+				toolbar = Bridge.AddButton(gameObject, OpenWindow, CloseWindow, ToggleEnabled,
+					ApplicationLauncher.AppScenes.FLIGHT | ApplicationLauncher.AppScenes.MAPVIEW,
+					"sudosPseudoScienceButton", Icons.Large(Settings.Enabled, 0), Icons.Small(Settings.Enabled, 0),
+					Mod.NAME + ": click for settings, right-click to switch on or off");
+			}
 
 			sound = gameObject.AddComponent<AudioSource>();
 			sound.playOnAwake = false;
@@ -193,10 +186,7 @@ namespace SudosPseudoScience
 			GameEvents.onHideUI.Remove(OnHideUI);
 			GameEvents.onShowUI.Remove(OnShowUI);
 			if (toolbar != null)
-			{
-				toolbar.OnDestroy();
-				Destroy(toolbar);
-			}
+				Bridge.RemoveButton(toolbar);
 			Settings.SaveIfDirty();
 			if (Instance == this)
 				Instance = null;
@@ -222,7 +212,7 @@ namespace SudosPseudoScience
 			bool stockOn = !direct || (bool)stockActive.GetValue(toolbar);
 			// Blizzy's toolbar looks images up in the game's own cache, so it takes the frame's name. The stock name
 			// stays on frame 0 while the stock button is up, since ToolbarControl reloads it from disk on every change.
-			toolbar.SetTexture(Icons.Large(true, stockOn ? 0 : frame), Icons.Small(true, frame));
+			Bridge.SetTexture(toolbar, Icons.Large(true, stockOn ? 0 : frame), Icons.Small(true, frame));
 			if (direct && stockOn)
 			{
 				ApplicationLauncherButton button = stockButton.GetValue(toolbar) as ApplicationLauncherButton;
@@ -245,7 +235,7 @@ namespace SudosPseudoScience
 			bool direct = stockButton != null && stockActive != null;
 			bool stockOn = !direct || (bool)stockActive.GetValue(toolbar);
 			// As in Animate: the stock button's name stays put and its picture is set straight on it.
-			toolbar.SetTexture(direct && stockOn ? Icons.Large(false, 0) : Icons.Large(lit, 0), Icons.Small(lit, frame));
+			Bridge.SetTexture(toolbar, direct && stockOn ? Icons.Large(false, 0) : Icons.Large(lit, 0), Icons.Small(lit, frame));
 			if (direct && stockOn)
 			{
 				ApplicationLauncherButton button = stockButton.GetValue(toolbar) as ApplicationLauncherButton;
@@ -257,9 +247,8 @@ namespace SudosPseudoScience
 		// Puts the button on the toolbars the player chose: the stock one, Blizzy's, or both.
 		public void UseToolbars(bool stock, bool blizzy)
 		{
-			ToolbarControl.ButtonsActive(Mod.ID, stock, blizzy);
 			if (toolbar != null)
-				toolbar.UseButtons(Mod.ID);
+				Bridge.UseToolbars(toolbar, stock, blizzy);
 		}
 
 		void OpenWindow() { window.Visible = true; nextScan = 0f; }
@@ -270,7 +259,7 @@ namespace SudosPseudoScience
 		{
 			window.Visible = false;
 			if (toolbar != null)
-				toolbar.SetFalse(false);
+				Bridge.SetFalse(toolbar);
 		}
 
 		public void ScanSoon()
@@ -290,7 +279,7 @@ namespace SudosPseudoScience
 			blinkUntil = 0f;
 			if (toolbar != null)
 			{
-				toolbar.SetTexture(Icons.Large(on, 0), Icons.Small(on, 0));
+				Bridge.SetTexture(toolbar, Icons.Large(on, 0), Icons.Small(on, 0));
 				ApplicationLauncherButton button = stockButton != null ? stockButton.GetValue(toolbar) as ApplicationLauncherButton : null;
 				if (button != null && !on)
 					button.SetTexture(Icons.StockOff());

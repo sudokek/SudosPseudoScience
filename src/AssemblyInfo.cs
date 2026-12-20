@@ -7,5 +7,5 @@ using System.Reflection;
 [assembly: AssemblyInformationalVersion(SudosPseudoScience.Mod.VERSION)]
 
 [assembly: KSPAssembly("SudosPseudoScience", 0, 10)]
-[assembly: KSPAssemblyDependency("ToolbarController", 1, 0)]
-[assembly: KSPAssemblyDependency("ClickThroughBlocker", 1, 0)]
+// ToolbarController and ClickThroughBlocker aren't listed as dependencies: with one listed and missing, the game
+// wouldn't load the mod at all. They're optional instead (see Optional.cs).

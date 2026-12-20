@@ -17,7 +17,7 @@ namespace SudosPseudoScience
 			Track = C(0x3a4448);
 
 		static GUISkin skin;
-		public static GUIStyle Title, Heading, Dim, Good, Small, Unit, Field, Toggle, Box, Footer;
+		public static GUIStyle Title, Heading, Dim, Good, Small, Unit, Field, Toggle, Box, Footer, Choice;
 
 		public static GUISkin Skin
 		{
@@ -103,6 +103,9 @@ namespace SudosPseudoScience
 			button.padding = new RectOffset(14, 14, 4, 5);
 			button.margin = new RectOffset(2, 2, 3, 3);
 			skin.button = button;
+			// A row of choices: buttons with less padding at the sides, so a long name fits.
+			Choice = new GUIStyle(button);
+			Choice.padding = new RectOffset(6, 6, 4, 5);
 
 			Field = Style(12, Green);
 			Field.alignment = TextAnchor.MiddleRight;

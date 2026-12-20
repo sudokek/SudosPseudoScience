@@ -217,6 +217,16 @@ namespace SudosPseudoScience
 				Save();
 		}
 
+		// At the main menu: writes the file with its defaults if it isn't there yet, so it can be edited before the first
+		// flight. It's read again when a save loads, so edits made before that still count.
+		public static void CreateIfMissing()
+		{
+			if (loaded || File.Exists(FilePath))
+				return;
+			Load();
+			loaded = false;
+		}
+
 		static void LoadFile(ConfigNode file)
 		{
 			if (file != null)

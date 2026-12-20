@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using ClickThroughFix;
 using UnityEngine;
 
 namespace SudosPseudoScience
@@ -99,7 +98,7 @@ namespace SudosPseudoScience
 				foreach (Note n in notes)
 					n.At = Mathf.Min(now, Mathf.Max(n.At + paused, now - SHOW));
 			// A window, so a click on the arrow doesn't reach the game behind it.
-			ClickThruBlocker.GUIWindow(ID, area, Panel, "", GUIStyle.none);
+			Bridge.Window(ID, area, Panel, GUIStyle.none);
 		}
 
 		static void Panel(int id)

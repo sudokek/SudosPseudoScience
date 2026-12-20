@@ -1,6 +1,6 @@
 # Sudo's Pseudo Science
 
-A KSP 1.12.5 mod that runs science experiments automatically, by the game's own rules. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
+A KSP 1.12.5 mod that runs science experiments automatically. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
 
 - `src/`: the C#.
   - `Sampler.cs` holds the rules and does the running, collecting, cleaning, sending home, restoring and lab copies. It also watches the game's results window for discards.
@@ -15,13 +15,23 @@ A KSP 1.12.5 mod that runs science experiments automatically, by the game's own 
   - `Chime.cs` makes the sound for new science in code, so there's no sound file.
   - `Hooks.cs` recognises other mods' experiments by reflection, so none of them has to be installed: DMagic (and DMagic's ModuleScienceAnimateGeneric, by its methods), Station Science and SCANsat by name. Anything else is Unsupported.
   - `Icons.cs` loads the toolbar icon's frames.
+  - `Optional.cs` makes ToolbarController and ClickThroughBlocker optional (see below), and shows the main menu's message when ToolbarController is missing.
 - `GameData/SudosPseudoScience/`: what goes into the game's GameData folder.
   - `Icons/`: the toolbar button, a wizard's flask: 12 frames each at 38px and 24px while on (sparkles twinkle, bubbles rise), and one still frame each while off.
   - `Flags/`: three flags made from the flask, 256×160. The game puts anything in a mod's `Flags` folder in its flag picker.
 
 ## The toolbar animation
 
-ToolbarControl's `SetTexture` reads the image from disk and makes a new texture on every change, and never frees the old one, so animating through it would leak. Instead the stock frames are read once (`Icons.StockFrame`) and handed straight to ToolbarControl's stock button. Blizzy's toolbar looks images up in the game's own cache, so it gets each frame's name through `SetTexture`, with the stock name held on frame 0 so ToolbarControl doesn't reload it.
+ToolbarControl's `SetTexture` reads the image from disk and makes a new texture on every change, and never frees the old one, so animating through it would leak. Instead the 38px frames are read once (`Icons.StockFrame`) and handed straight to ToolbarControl's own button object (`stockButton`). Blizzy's toolbar looks images up in KSP's texture cache, so it gets each frame's name through `SetTexture`, with the 38px name held on frame 0 so ToolbarControl doesn't reload it.
+
+## Without ToolbarController or ClickThroughBlocker
+
+Neither is a hard dependency, so the DLL has no `KSPAssemblyDependency`: with one listed and missing, KSP wouldn't load the mod at all.
+
+- **ToolbarController missing:** no toolbar button, so no settings window. Experiments still run, on `PluginData/settings.cfg`. At the main menu the mod writes that file if it isn't there yet, and a message says the mod still works on it.
+- **ClickThroughBlocker missing:** the notes are a plain Unity window, so clicks on them also reach the game behind them. ToolbarController needs ClickThroughBlocker, so without it there's no button or settings window either.
+
+Every call into ToolbarController or ClickThroughBlocker is in `Bridge`, each in its own `NoInlining` method that only runs once that mod is known to be loaded. No other class names their types, not even in a field: the runtime couldn't load such a class with them missing, and `Sampler` would never start. That's why `Sampler` keeps the button as a plain `MonoBehaviour`.
 
 ## Build
 
@@ -29,11 +39,11 @@ ToolbarControl's `SetTexture` reads the image from disk and makes a new texture 
 powershell -File build.ps1
 ```
 
-This finds KSP in your Steam libraries and compiles against it with the .NET Framework compiler that comes with Windows. For a copy outside Steam, add `-Ksp "<your KSP folder>"`. Add `-Install` to copy the mod into that game's GameData. Installing never overwrites `PluginData`, so players keep their settings.
+This finds KSP in your Steam libraries and compiles against it with the .NET Framework compiler that comes with Windows. For a copy outside Steam, add `-Ksp "<your KSP folder>"`. ToolbarController and ClickThroughBlocker have to be installed in that game for the build, even though players can do without them. Add `-Install` to copy the mod into that game's GameData. Installing never overwrites `PluginData`, so players keep their settings.
 
-## By the game's own rules
+## How experiments are run
 
-It never builds a result itself. Stock experiments are described here; other mods follow below. With the results window off (the default), an experiment runs through the game's own `gatherData`, the routine staging uses, without the window. With it on, it runs through its own `DeployExperiment`, exactly what a click does, and its result opens in the game's results window. Either way it runs only after passing the same checks a click would:
+It never builds a result itself. Stock experiments are described here; other mods follow below. With the results window off (the default), an experiment runs through KSP's `gatherData`, the routine staging uses, without the window. With it on, it runs through its own `DeployExperiment`, exactly what a click does, and its result opens in the game's results window. Either way it runs only after passing the same checks a click would:
 
 - the experiment's Deploy button is active
 - the situation and biome allow it
@@ -43,7 +53,7 @@ It never builds a result itself. Stock experiments are described here; other mod
 - its crew and control requirements are met
 - any EVA situation is valid
 
-On top of those, it never runs an experiment worth less than the minimum, and never runs a second copy of a subject already on board, in a container, or queued in a transmitter. The row still shows what a copy would earn. That figure applies the game's own formula from `ResearchAndDevelopment.GetScienceValue` once per copy, since each copy earns less than the one before. It also skips subjects the player discarded on that craft, unless the craft's "ask again" choices allow them.
+On top of those, it never runs an experiment worth less than the minimum, and never runs a second copy of a subject already on board, in a container, or queued in a transmitter. The row still shows what a copy would earn. That figure applies KSP's formula from `ResearchAndDevelopment.GetScienceValue` once per copy, since each copy earns less than the one before. It also skips subjects the player discarded on that craft, unless the craft's "ask again" choices allow them.
 
 "Send results home" uses the antenna `ScienceUtil.GetBestTransmitter` picks, only when its `CanTransmit()` says there's a connection, so RemoteTech's antennas follow RemoteTech's rules. Each result is valued as the results window values it: its transmit value times 1 plus CommNet's science bonus for the signal strength, capped at what bringing it home earns. The game only sets that bonus when a result's window opens, and a result that never had one has a bonus of 0, which the radio sends for nothing. So the mod writes the bonus into each result before handing the batch to the antenna's `TransmitData`.
 
@@ -59,4 +69,4 @@ Other mods, all through reflection:
 
 Planet packs need nothing: situations come from `ScienceUtil.GetExperimentSituation`, biomes from the body's own biome map (or `landedAt`), and values from the subject, so Kopernicus bodies and Kerbal Konstructs launch sites behave like stock ones. No body is named anywhere.
 
-Discards are caught by wrapping each results-window page's `OnDiscardData` callback, which the Discard button reads when it's clicked. Collecting uses `ModuleScienceContainer.StoreData`, the game's own collect, and skips any result still waiting on a results-window page. Cleaning uses the lab's `CleanModulesEvent`.
+Discards are caught by wrapping each results-window page's `OnDiscardData` callback, which the Discard button reads when it's clicked. Collecting uses `ModuleScienceContainer.StoreData`, what Collect uses, and skips any result still waiting on a results-window page. Cleaning uses the lab's `CleanModulesEvent`.

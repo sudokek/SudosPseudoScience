@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
-using ClickThroughFix;
-using ToolbarControl_NS;
 using UnityEngine;
 
 namespace SudosPseudoScience
@@ -17,9 +15,9 @@ namespace SudosPseudoScience
 		const string FIELD = "sps_";
 		const string LOCK = "SudosPseudoScienceTyping";
 		static readonly GUIContent[] toolbars = {
-			new GUIContent("Stock", "The game's own toolbar."),
-			new GUIContent("Blizzy's", "Blizzy's toolbar, from the Toolbar Continued mod."),
-			new GUIContent("Both", "The stock toolbar and Blizzy's.")
+			new GUIContent("ToolbarController", "ToolbarController shows the button."),
+			new GUIContent("Blizzy's", "Blizzy's toolbar."),
+			new GUIContent("Both", "ToolbarController and Blizzy's toolbar.")
 		};
 
 		public bool Visible;
@@ -61,7 +59,7 @@ namespace SudosPseudoScience
 			GUI.skin = Look.Skin;
 			MakeStyles();
 			// The title is drawn by Body, on the title bar that's part of the window's own picture.
-			rect = ClickThruBlocker.GUILayoutWindow(ID, rect, Body, "", GUILayout.Width(WIDTH));
+			rect = Bridge.LayoutWindow(ID, rect, Body, WIDTH);
 			if (rect.x != Settings.WindowX || rect.y != Settings.WindowY)
 			{
 				Settings.WindowX = rect.x;
@@ -104,7 +102,7 @@ namespace SudosPseudoScience
 			if (Section("Alerts", "alerts"))
 				Alerts();
 			// Folded away entirely when it has nothing to show.
-			if ((SudosPseudoScienceSave.Instance != null || ToolbarManager.ToolbarAvailable) && Section("General", "general"))
+			if ((SudosPseudoScienceSave.Instance != null || BlizzyAvailable()) && Section("General", "general"))
 				General();
 
 			GUILayout.Space(4f);
@@ -303,7 +301,7 @@ namespace SudosPseudoScience
 		{
 			if (KerbalismHooks.Active)
 				GUILayout.Label("Kerbalism runs science in this game: its experiments are switched on and left on, and Kerbalism keeps and sends " +
-					"their results. The settings below are for the game's own science.", small);
+					"their results. The settings below are for all other science.", small);
 			GUILayout.Label(new GUIContent("Minimum science per experiment", "An experiment runs only if its result is worth at least this much."), dim);
 			// The slider moves by 0.1 below 1 and by 0.5 above it. Anything up to 100 can be typed.
 			float min = Number("min", Settings.MinScience, 0f, 20f, 0f, 100f,
@@ -338,11 +336,11 @@ namespace SudosPseudoScience
 		void Results()
 		{
 			Toggle(ref Settings.ResultsWindow, "Open the game's results window",
-				"Each result opens the game's own window, as if you'd run it yourself: keep it, send it home or discard it there. " +
+				"Each result opens KSP's results window, as if you'd run it yourself: keep it, send it home or discard it there. " +
 				"Nothing is moved into a container while its window is open. Off: results stay in the experiment quietly. " +
 				"Unsupported mod experiments always open their own window.");
 			Toggle(ref Settings.Collect, "Move results into a science container",
-				"Uses the game's own collect, so experiments can run again in the next biome. A container never takes a second copy of a result.");
+				"Uses KSP's Collect, so experiments can run again in the next biome. A container never takes a second copy of a result.");
 			Sub(ref Settings.CollectOneShot, Settings.Collect, "Move one-shot results too",
 				"The game then marks those experiments used up until a scientist or a lab cleans them.");
 			Toggle(ref Settings.Transmit, "Send results home",
@@ -415,22 +413,27 @@ namespace SudosPseudoScience
 		}
 
 		// Which toolbar shows the button. It's ToolbarController's own setting, so its settings window agrees.
-		// Only there while Blizzy's toolbar is installed: without it, the stock toolbar is the only choice.
+		// Only there while Blizzy's toolbar is installed: without it, ToolbarController is the only choice. The choices get
+		// a row of their own, so "ToolbarController" fits on its button.
 		void ToolbarChoice()
 		{
-			if (!ToolbarManager.ToolbarAvailable)
+			if (!BlizzyAvailable())
 				return;
 			GUILayout.Space(2f);
-			GUILayout.BeginHorizontal();
-			GUILayout.Label(new GUIContent("Toolbar button", "Which toolbar shows this button. ToolbarController's own settings change it too."),
-				dim, GUILayout.Width(120f));
-			bool stock = ToolbarControl.StockActive(Mod.ID, null);
-			bool blizzy = ToolbarControl.BlizzyActive(Mod.ID, null);
+			GUILayout.Label(new GUIContent("Toolbar button", "Which toolbar shows this button. ToolbarController's own settings change it too."), dim);
+			bool stock = Bridge.StockActive();
+			bool blizzy = Bridge.BlizzyActive();
 			int now = stock && blizzy ? 2 : blizzy ? 1 : stock ? 0 : -1;
-			int pick = GUILayout.Toolbar(now, toolbars);
-			GUILayout.EndHorizontal();
+			int pick = GUILayout.Toolbar(now, toolbars, Look.Choice);
 			if (pick != now && pick >= 0)
 				sampler.UseToolbars(pick != 1, pick != 0);
+		}
+
+		// Blizzy's toolbar, as ToolbarController sees it. The window only opens from ToolbarController's button, but the
+		// check comes first anyway.
+		static bool BlizzyAvailable()
+		{
+			return Optional.Toolbar && Bridge.BlizzyAvailable();
 		}
 
 		// A slider with a box at its right end that shows its value as it moves. The slider snaps to its steps between
