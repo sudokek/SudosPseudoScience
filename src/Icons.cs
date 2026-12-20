@@ -16,6 +16,7 @@ namespace SudosPseudoScience
 		static readonly string offLarge = Mod.ICONS + "off_38";
 		static readonly string offSmall = Mod.ICONS + "off_24";
 		static readonly Texture2D[] stockFrames = new Texture2D[FRAMES];
+		static Texture2D stockOff;
 
 		static string[] Paths(string stem, int count)
 		{
@@ -36,6 +37,14 @@ namespace SudosPseudoScience
 			if (stockFrames[frame] == null)
 				stockFrames[frame] = Read(onLarge[frame]);
 			return stockFrames[frame];
+		}
+
+		// The still flask, kept the same way, for the blink that says there's science ready while switched off.
+		public static Texture2D StockOff()
+		{
+			if (stockOff == null)
+				stockOff = Read(offLarge);
+			return stockOff;
 		}
 
 		static Texture2D Read(string path)

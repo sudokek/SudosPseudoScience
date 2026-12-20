@@ -29,6 +29,28 @@ namespace SudosPseudoScience
 		public static bool CollectOneShot;
 		// Ask a crewed science lab to clean used-up experiments. It costs the lab's usual resources.
 		public static bool LabClean;
+		// Send results home by radio, the way the Transmit button does, when sending earns at least TransmitMin percent
+		// of what bringing them home would.
+		public static bool Transmit;
+		// 1 to 100: the least a result sent home may earn, as a percent of what bringing it home would earn.
+		public static float TransmitMin;
+		// Also send results of one-shot experiments (Mystery Goo, Materials Bay), wherever they're kept.
+		public static bool TransmitOneShot;
+		// 0 to 100: a send only starts if the batteries still hold at least this percent of their capacity after it.
+		public static float TransmitReserve;
+		// Restore used-up experiments (Mystery Goo, Materials Bay) while a scientist is aboard, as a scientist's Restore on
+		// EVA does, without going outside.
+		public static bool Restore;
+		// Run a copy of a result for a crewed lab that hasn't studied it yet, even if it's worth nothing to R&D, and give it
+		// to the lab. Never one-shot experiments.
+		public static bool LabCopies;
+		// Run what an active contract asks for, even below the minimum science; for a survey, even as a second copy.
+		public static bool Contracts;
+		// While switched off, still look, and say when there's new science: a line by the toolbar button, a blink of
+		// the button and the sound.
+		public static bool AlertWhenOff;
+		// A short chime for new science, run or ready, at most every few seconds.
+		public static bool Sound;
 		// Run unsupported mod experiments: experiments from mods this one has no built-in support for, run by pressing their own button,
 		// so their own code and checks run. Only ones that give real science. Their own window always opens.
 		public static bool Unsupported;
@@ -79,6 +101,15 @@ namespace SudosPseudoScience
 			Collect = true;
 			CollectOneShot = false;
 			LabClean = false;
+			Transmit = false;
+			TransmitMin = 100f;
+			TransmitOneShot = false;
+			TransmitReserve = 20f;
+			Restore = false;
+			LabCopies = false;
+			Contracts = false;
+			AlertWhenOff = true;
+			Sound = true;
 			Eva = true;
 			EvaGroundOnly = true;
 			StopWarp = false;
@@ -99,6 +130,15 @@ namespace SudosPseudoScience
 			n.TryGetValue("collect", ref Collect);
 			n.TryGetValue("collectOneShot", ref CollectOneShot);
 			n.TryGetValue("labClean", ref LabClean);
+			n.TryGetValue("transmit", ref Transmit);
+			n.TryGetValue("transmitMin", ref TransmitMin);
+			n.TryGetValue("transmitOneShot", ref TransmitOneShot);
+			n.TryGetValue("transmitReserve", ref TransmitReserve);
+			n.TryGetValue("restore", ref Restore);
+			n.TryGetValue("labCopies", ref LabCopies);
+			n.TryGetValue("contracts", ref Contracts);
+			n.TryGetValue("alertWhenOff", ref AlertWhenOff);
+			n.TryGetValue("sound", ref Sound);
 			n.TryGetValue("eva", ref Eva);
 			n.TryGetValue("evaGroundOnly", ref EvaGroundOnly);
 			n.TryGetValue("stopWarp", ref StopWarp);
@@ -112,6 +152,8 @@ namespace SudosPseudoScience
 			}
 			MinScience = Mathf.Clamp(MinScience, 0f, 100f);
 			Interval = Mathf.Clamp(Interval, 0.25f, 10f);
+			TransmitMin = Mathf.Clamp(Mathf.Round(TransmitMin), 1f, 100f);
+			TransmitReserve = Mathf.Clamp(Mathf.Round(TransmitReserve), 0f, 100f);
 		}
 
 		public static void WriteRules(ConfigNode n)
@@ -124,6 +166,15 @@ namespace SudosPseudoScience
 			n.AddValue("collect", Collect);
 			n.AddValue("collectOneShot", CollectOneShot);
 			n.AddValue("labClean", LabClean);
+			n.AddValue("transmit", Transmit);
+			n.AddValue("transmitMin", TransmitMin.ToString("0", CultureInfo.InvariantCulture));
+			n.AddValue("transmitOneShot", TransmitOneShot);
+			n.AddValue("transmitReserve", TransmitReserve.ToString("0", CultureInfo.InvariantCulture));
+			n.AddValue("restore", Restore);
+			n.AddValue("labCopies", LabCopies);
+			n.AddValue("contracts", Contracts);
+			n.AddValue("alertWhenOff", AlertWhenOff);
+			n.AddValue("sound", Sound);
 			n.AddValue("eva", Eva);
 			n.AddValue("evaGroundOnly", EvaGroundOnly);
 			n.AddValue("stopWarp", StopWarp);
@@ -258,14 +309,23 @@ namespace SudosPseudoScience
 			Line(b, "unsupportedMods", "False", "Run unsupported mod experiments: experiments from mods without built-in support, run by pressing their own button. Only real science; their own window always opens.");
 			Line(b, "eva", "True", "Run experiments on EVA: EVA reports, surface samples and EVA kit experiments.");
 			Line(b, "evaGroundOnly", "True", "On EVA, not while the kerbal is on a ladder or tumbling.");
+			Line(b, "contracts", "False", "Run what active contracts ask for, even below the minimum science; for a survey, even as a second copy.");
 			Heading(b, "Results");
 			Line(b, "resultsWindow", "False", "Open the game's results window for each result, to keep, send home or discard it there. False: results stay in the experiment quietly.");
 			Line(b, "collect", "True", "Move results into a science container with the game's own collect, so experiments can run again.");
 			Line(b, "collectOneShot", "False", "Move one-shot results too. The game then marks those experiments used up until they're cleaned.");
+			Line(b, "transmit", "False", "Send results home by radio, as the Transmit button does, when it earns at least transmitMin percent of bringing them home.");
+			Line(b, "transmitMin", "100", "Minimum return to send: what sending a result home must earn, as a percent of bringing it home. 1 to 100.");
+			Line(b, "transmitOneShot", "False", "Send one-shot results too, such as Mystery Goo and the Materials Bay, wherever they're kept.");
+			Line(b, "transmitReserve", "20", "Keep at least this much charge: a send only starts if the batteries still hold this percent of their capacity after it. 0 to 100.");
 			Line(b, "labClean", "False", "Ask a crewed lab to clean used experiments. It costs the lab's usual resources.");
+			Line(b, "restore", "False", "Restore used experiments, such as Mystery Goo, while a scientist is aboard, as a scientist's Restore on EVA does.");
+			Line(b, "labCopies", "False", "Run copies of results for a crewed lab that hasn't studied them, even if worth nothing to R&D, and give them to it.");
 			Heading(b, "Alerts");
 			Line(b, "messages", "True", "Show messages: a line beside the toolbar button for each experiment run, fading on its own.");
 			Line(b, "stopWarp", "False", "Stop time warp when there's new science to take, from any warp mod too.");
+			Line(b, "alertWhenOff", "True", "While switched off, say when there's new science: a line by the toolbar button, a blink of the button and the sound.");
+			Line(b, "sound", "True", "Play a short chime for new science, run or ready, at most every few seconds.");
 			Heading(b, "This vessel");
 			Note(b, "Experiments switched off, by id, separated by commas. Stock ids: crewReport, evaReport, surfaceSample,");
 			Note(b, "mysteryGoo, mobileMaterialsLab, temperatureScan, barometerScan, seismicScan, gravityScan, atmosphereAnalysis,");

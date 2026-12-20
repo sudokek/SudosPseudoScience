@@ -16,7 +16,7 @@ $blocker = Get-ChildItem $gd -Recurse -Filter ClickThroughBlocker.dll | Select-O
 if (-not $toolbar -or -not $blocker) { throw "ToolbarControl and ClickThroughBlocker must be installed in $gd" }
 
 $refs = @("mscorlib", "System", "System.Core", "Assembly-CSharp", "UnityEngine", "UnityEngine.CoreModule",
-	"UnityEngine.IMGUIModule", "UnityEngine.TextRenderingModule", "UnityEngine.UI", "UnityEngine.ImageConversionModule", "UnityEngine.InputLegacyModule") | ForEach-Object { "/r:" + (Join-Path $managed "$_.dll") }
+	"UnityEngine.IMGUIModule", "UnityEngine.TextRenderingModule", "UnityEngine.UI", "UnityEngine.ImageConversionModule", "UnityEngine.InputLegacyModule", "UnityEngine.AudioModule") | ForEach-Object { "/r:" + (Join-Path $managed "$_.dll") }
 $refs += "/r:$toolbar", "/r:$blocker"
 $out = Join-Path $root "GameData\SudosPseudoScience\Plugins\SudosPseudoScience.dll"
 New-Item -ItemType Directory -Force (Split-Path $out) | Out-Null

@@ -7,27 +7,29 @@ Sudo's Pseudo Science does the clicking for you. Whenever there's science worth 
 The name's a joke. The science isn't. It plays by the stock rules:
 
 - **It only does what you could do yourself, right then.** Experiments run through the game's own code. Crew requirements, closed bays and fairings, cooldowns, facility upgrades and EVA situations all still count.
-- **No duplicates.** If a result is already on board, in a container, or on its way home by radio, it's left alone. The window still tells you what a second copy would be worth, in case you want it anyway.
+- **No duplicates.** If a result is already on board, in a container, or on its way home by radio, it's left alone. The window still tells you what a second copy would be worth, in case you want it anyway. The only exceptions are ones you switch on, for a survey contract or a crewed lab.
 - **No junk.** You set how much science an experiment has to be worth before it runs.
-- **One-shot experiments stay one-shot.** Goo and Materials Bays run once, and resetting them still takes a scientist or a lab.
+- **One-shot experiments stay one-shot.** Goo and Materials Bays run once, and resetting them still takes a scientist or a lab. There's an opt-in switch that lets a scientist reset them from inside the craft instead of going on EVA.
 
 ## What else it does
 
 - Moves results into a science container with the game's own Collect, so your experiments are ready again in the next biome. Some parts, like many crew pods, only take results from a kerbal on EVA, and it respects that.
 - Runs EVA reports and surface samples for the kerbal you're controlling, once they're off the ladder and back on their feet.
 - Remembers what you discard. Toss a result and that craft won't offer it again. Or tell that craft to ask again after a while (5 minutes to an hour of game time), or as soon as the result is worth more.
-- Can ask a crewed lab to clean used experiments (at the lab's usual cost).
+- Can send results home by radio, the same way the Transmit button does. You pick the minimum return worth sending, how much battery charge to keep, and whether one-shot results go too.
+- Can ask a crewed lab to clean used experiments (at the lab's usual cost), and can run copies for a lab that hasn't studied them yet, then hand them over.
+- Can run what your contracts ask for, like survey readings at their waypoints, even when they're worth little. Contract Configurator's science contracts count too.
 - Can drop you out of time warp when there's something new to take, including warp from BetterTimeWarp and MechJeb's warp helper.
-- Works with planet packs out of the box, and has built-in support for DMagic Orbital Science, Station Science and SCANsat. For other mods' experiments there's a switch to run them too: off by default, it presses their own button, only for real science, and always shows their window.
+- Works with planet packs out of the box, and has built-in support for DMagic Orbital Science, Station Science and SCANsat. With Kerbalism, it switches Kerbalism's experiments on and lets Kerbalism handle the rest. For other mods' experiments there's a switch to run them too: off by default, it presses their own button, only for real science, and always shows their window.
 - Shares one set of settings across all your saves. Flip one switch to give a save its own.
 
 ## The button
 
-A little wizard's flask on the toolbar. It sparkles and bubbles while the mod is on, and sits still while it's off. Click it for settings, right-click to switch the mod on or off. It works on the stock toolbar, Blizzy's toolbar, or both.
+A little wizard's flask on the toolbar. It sparkles and bubbles while the mod is on, and sits still while it's off. While it's off, it can still blink, chime and leave a note when there's science ready for you to take yourself. Click it for settings, right-click to switch the mod on or off. It works on the stock toolbar, Blizzy's toolbar, or both.
 
 ## Requirements
 
-- KSP 1.12
+- KSP 1.12.5
 - ToolbarController
 - ClickThroughBlocker
 

@@ -41,10 +41,15 @@ namespace SudosPseudoScience
 
 		public static void Add(string what, float value)
 		{
-			string worth = value.ToString("0.0") + " science";
+			Add(what, value.ToString("0.0") + " science");
+		}
+
+		// A line with its own ending in green, such as "sending 4.0 science" or "restored".
+		public static void Add(string what, string tail)
+		{
 			Note n = new Note();
-			n.Text = what + "  <color=#8fe08f>" + worth + "</color>";
-			n.Plain = what + "  " + worth;
+			n.Text = what + "  <color=#8fe08f>" + tail + "</color>";
+			n.Plain = what + "  " + tail;
 			n.At = Time.unscaledTime;
 			notes.Insert(0, n);
 		}

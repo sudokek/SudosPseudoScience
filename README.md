@@ -1,15 +1,18 @@
 # Sudo's Pseudo Science: source
 
-A KSP 1.12 mod that runs science experiments automatically, by the game's own rules. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
+A KSP 1.12.5 mod that runs science experiments automatically, by the game's own rules. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
 
 - `src/`: the C#.
-  - `Sampler.cs` holds the rules and does the running, collecting and cleaning. It also watches the game's results window for discards.
+  - `Sampler.cs` holds the rules and does the running, collecting, cleaning, sending home, restoring and lab copies. It also watches the game's results window for discards.
   - `Window.cs` is the settings window: the main switch, then five folding categories (This vessel, Running, Results, Alerts, General).
   - `Look.cs` is the window's own flat look: a GUISkin whose pictures (panel, title bar, checkboxes, slider, number box, heading bars) are painted in code, so there are no image files for it.
   - `Settings.cs` holds every toggle and saves the shared ones to `PluginData/settings.cfg`. It writes that file by hand, with a note above every line, and makes it on first run.
   - `SaveSettings.cs` is a scenario module (`SudosPseudoScienceSave`) that keeps a save's own settings in its save file, when the player switches that on, and what each craft remembers. Saves record it by class name, so don't rename it. Everything it writes starts with `sps_`, and it ignores anything that doesn't.
   - `Craft.cs` is what each craft remembers: results discarded on it, and its "ask again" choices. Each is saved as one line, keyed by the vessel's `persistentId`, and only when the craft has something to remember.
   - `Notes.cs` draws "Show messages": a line beside the toolbar button for each result, each fading on its own timer.
+  - `Contracts.cs` finds what active contracts want ("Run what contracts need"): stock surveys and "collect science", and Contract Configurator's by reflection.
+  - `Kerbalism.cs` drives Kerbalism's experiments by reflection when its science is in the game: it switches them on and leaves the rest to Kerbalism.
+  - `Chime.cs` makes the sound for new science in code, so there's no sound file.
   - `Hooks.cs` recognises other mods' experiments by reflection, so none of them has to be installed: DMagic (and DMagic's ModuleScienceAnimateGeneric, by its methods), Station Science and SCANsat by name. Anything else is Unsupported.
   - `Icons.cs` holds the toolbar icon's frames.
 - `art/source/`: the wizard's flask, made with PixelLab (`wizard_38.png`) and shrunk for Blizzy's toolbar (`wizard_24.png`).

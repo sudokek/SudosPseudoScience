@@ -110,6 +110,7 @@ namespace SudosPseudoScience
 			GUILayout.Space(4f);
 			GUILayout.Label(GUI.tooltip, small, GUILayout.Height(30f));
 			GUILayout.BeginHorizontal();
+			GUILayout.Label(Mod.AUTHOR + " | " + Mod.NAME + " | V" + Mod.VERSION, Look.Footer);
 			GUILayout.FlexibleSpace();
 			if (GUILayout.Button("Close", GUILayout.Width(90f)))
 				sampler.HideWindow();
@@ -300,6 +301,9 @@ namespace SudosPseudoScience
 
 		void Running()
 		{
+			if (KerbalismHooks.Active)
+				GUILayout.Label("Kerbalism runs science in this game: its experiments are switched on and left on, and Kerbalism keeps and sends " +
+					"their results. The settings below are for the game's own science.", small);
 			GUILayout.Label(new GUIContent("Minimum science per experiment", "An experiment runs only if its result is worth at least this much."), dim);
 			// The slider moves by 0.1 below 1 and by 0.5 above it. Anything up to 100 can be typed.
 			float min = Number("min", Settings.MinScience, 0f, 20f, 0f, 100f,
@@ -326,6 +330,9 @@ namespace SudosPseudoScience
 				"EVA reports, surface samples and EVA kit experiments, on the kerbal you're controlling.");
 			Sub(ref Settings.EvaGroundOnly, Settings.Eva, "Not while on a ladder or tumbling",
 				"Waits until the kerbal has let go of the ladder and is upright again, on the ground or floating free.");
+			Toggle(ref Settings.Contracts, "Run what contracts need",
+				"Runs what an active contract asks for here even below the minimum science: a survey's experiment at its waypoint, " +
+				"even as a second copy, and one result for a contract that wants science from this place brought home.");
 		}
 
 		void Results()
@@ -338,8 +345,45 @@ namespace SudosPseudoScience
 				"Uses the game's own collect, so experiments can run again in the next biome. A container never takes a second copy of a result.");
 			Sub(ref Settings.CollectOneShot, Settings.Collect, "Move one-shot results too",
 				"The game then marks those experiments used up until a scientist or a lab cleans them.");
+			Toggle(ref Settings.Transmit, "Send results home",
+				"Sends results home by radio as the Transmit button does, through the best antenna with a connection home, one send at a time. " +
+				"Only results that sending earns at least the minimum return for; the rest stay aboard to be brought home.");
+			bool was = GUI.enabled;
+			GUILayout.BeginHorizontal();
+			GUILayout.Space(INDENT);
+			GUILayout.BeginVertical();
+			GUI.enabled = was && Settings.Transmit;
+			GUILayout.Label(new GUIContent("Minimum return to send", "What sending a result home must earn, as a percent of what bringing it home would. " +
+				"100%: only results that lose nothing by radio, such as crew and EVA reports."), dim);
+			float least = Number("send", Settings.TransmitMin, 1f, 100f, 1f, 100f, delegate(float m) { return Mathf.Round(m); }, "0", "%");
+			if (Mathf.Round(least) != Settings.TransmitMin)
+			{
+				Settings.TransmitMin = Mathf.Round(least);
+				Changed();
+			}
+			GUILayout.Label(new GUIContent("Keep at least this much charge", "A send only starts if the batteries still hold this share of their capacity after it, " +
+				"so sending never flattens them."), dim);
+			float keep = Number("charge", Settings.TransmitReserve, 0f, 100f, 0f, 100f, delegate(float m) { return Mathf.Round(m); }, "0", "%");
+			if (Mathf.Round(keep) != Settings.TransmitReserve)
+			{
+				Settings.TransmitReserve = Mathf.Round(keep);
+				Changed();
+			}
+			Toggle(ref Settings.TransmitOneShot, "Send one-shot results too",
+				"Mystery Goo, the Materials Bay and other experiments that only work once, wherever their results are kept. Off: those stay aboard to be brought home.");
+			if (Settings.Transmit && sampler.Sending.Length > 0)
+				GUILayout.Label(sampler.Sending, small);
+			GUI.enabled = was;
+			GUILayout.EndVertical();
+			GUILayout.EndHorizontal();
 			Toggle(ref Settings.LabClean, "Clean used experiments in a crewed lab",
 				"Uses the lab's own Clean Experiments: it needs the lab's scientists aboard and spends its usual resources.");
+			Toggle(ref Settings.Restore, "Restore used experiments with a scientist aboard",
+				"Does what a scientist's Restore does on EVA, from inside the craft, while anyone aboard has a scientist's skill. For experiments " +
+				"emptied by moving or sending their results: see \"Move one-shot results too\" and \"Send one-shot results too\".");
+			Toggle(ref Settings.LabCopies, "Run copies for a crewed lab",
+				"Runs a result a crewed lab aboard hasn't studied yet, even if it's worth nothing to R&D, and gives it to the lab, as the results window's " +
+				"lab button does. The lab turns it into science over time. Never one-shot experiments.");
 		}
 
 		void Alerts()
@@ -348,6 +392,11 @@ namespace SudosPseudoScience
 				"A few lines beside the toolbar button for the science just run. They fade on their own.");
 			Toggle(ref Settings.StopWarp, "Stop time warp for new science",
 				"Drops out of warp when an experiment would earn science here.");
+			Toggle(ref Settings.AlertWhenOff, "When switched off, say when science is ready",
+				"While \"Run experiments automatically\" is off, it still looks, and new science here gets a line by the toolbar button, " +
+				"a blink of the button and the sound, so you can run it yourself.");
+			Toggle(ref Settings.Sound, "Play a sound for new science",
+				"A short chime when science is run, or ready while switched off. At most once every few seconds, at the game's interface volume.");
 		}
 
 		void General()

@@ -17,7 +17,7 @@ namespace SudosPseudoScience
 			Track = C(0x3a4448);
 
 		static GUISkin skin;
-		public static GUIStyle Title, Heading, Dim, Good, Small, Unit, Field, Toggle, Box;
+		public static GUIStyle Title, Heading, Dim, Good, Small, Unit, Field, Toggle, Box, Footer;
 
 		public static GUISkin Skin
 		{
@@ -59,6 +59,9 @@ namespace SudosPseudoScience
 			Small.alignment = TextAnchor.UpperLeft;
 			Unit = Style(12, Green);
 			Unit.margin = new RectOffset(4, 0, 3, 0);
+			Footer = Style(11, Faint);
+			Footer.stretchWidth = false;
+			Footer.margin = new RectOffset(2, 2, 7, 3);
 			Title = Style(13, Bright);
 			Title.fontStyle = FontStyle.Bold;
 			Title.alignment = TextAnchor.MiddleCenter;

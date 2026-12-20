@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
+using Experience.Effects;
 using KSP.Localization;
 using KSP.UI;
 using KSP.UI.Screens;
@@ -15,6 +16,9 @@ namespace SudosPseudoScience
 	{
 		public const string ID = "SudosPseudoScience";
 		public const string NAME = "Sudo's Pseudo Science";
+		public const string AUTHOR = "sudokek";
+		// Shown at the bottom of the settings window. Keep SudosPseudoScience.version and AssemblyInfo in step with it.
+		public const string VERSION = "0.11-Beta";
 		public const string ICONS = "SudosPseudoScience/Icons/";
 	}
 
@@ -59,6 +63,8 @@ namespace SudosPseudoScience
 			public string Title;
 			public float Value;
 			public bool Noted;
+			// A copy run for a crewed lab: handed to the lab once it shows up.
+			public bool ForLab;
 		}
 
 		const float VERIFY = 30f;
@@ -103,6 +109,8 @@ namespace SudosPseudoScience
 		public static Sampler Instance;
 		public readonly List<Row> Rows = new List<Row>();
 		public string Headline = "";
+		// What "Send results home" is doing, for the window. Empty while there's nothing to say.
+		public string Sending = "";
 
 		ToolbarControl toolbar;
 		Window window;
@@ -115,12 +123,25 @@ namespace SudosPseudoScience
 		float nextFrame;
 		readonly Dictionary<PartModule, Pending> pending = new Dictionary<PartModule, Pending>();
 		readonly Dictionary<PartModule, float> backOff = new Dictionary<PartModule, float>();
+		AudioSource sound;
+		// While switched off: the results ready at the last look, so only new ones are told about, and until when the
+		// toolbar button blinks for them.
+		HashSet<string> lastReady = new HashSet<string>();
+		Vessel readyOn;
+		float blinkUntil;
+		// Kerbalism's experiments: ones seen switched on, ones switched off since (by the player or their own scripts,
+		// and left off), and ones just started, until they show as on.
+		readonly HashSet<PartModule> seenOn = new HashSet<PartModule>();
+		readonly HashSet<PartModule> leftOff = new HashSet<PartModule>();
+		readonly Dictionary<PartModule, float> starting = new Dictionary<PartModule, float>();
 
 		static MethodInfo gatherData;
 		static MethodInfo validEva;
 		static FieldInfo stockButton;
 		static FieldInfo stockActive;
 		static FieldInfo transmissionQueue;
+		static FieldInfo resetting;
+		static MethodInfo sendDataToLab;
 		static readonly Vector3[] corners = new Vector3[4];
 
 		void Start()
@@ -137,6 +158,11 @@ namespace SudosPseudoScience
 			transmissionQueue = typeof(ModuleDataTransmitter).GetField("transmissionQueue", hidden);
 			if (transmissionQueue == null)
 				Debug.LogWarning("[SudosPseudoScience] The game's transmissionQueue wasn't found: results being sent home won't count as aboard.");
+			// An experiment being restored, so it isn't restored twice; and the lab button of the results window.
+			resetting = typeof(ModuleScienceExperiment).GetField("resettingExperiment", hidden);
+			sendDataToLab = typeof(ModuleScienceExperiment).GetMethod("sendDataToLab", hidden, null, new Type[] { typeof(ScienceData) }, null);
+			if (sendDataToLab == null)
+				Debug.LogWarning("[SudosPseudoScience] The game's sendDataToLab wasn't found: copies won't be run for a lab.");
 
 			// ToolbarControl's own stock button, so animation frames can go straight to it.
 			stockButton = typeof(ToolbarControl).GetField("stockButton", hidden);
@@ -150,6 +176,11 @@ namespace SudosPseudoScience
 				Mod.ID, "sudosPseudoScienceButton", Icons.Large(Settings.Enabled, 0), Icons.Small(Settings.Enabled, 0),
 				Mod.NAME + ": click for settings, right-click to switch on or off");
 			toolbar.AddLeftRightClickCallbacks(null, ToggleEnabled);
+
+			sound = gameObject.AddComponent<AudioSource>();
+			sound.playOnAwake = false;
+			sound.spatialBlend = 0f;
+			sound.bypassListenerEffects = true;
 
 			GameEvents.onHideUI.Add(OnHideUI);
 			GameEvents.onShowUI.Add(OnShowUI);
@@ -178,8 +209,13 @@ namespace SudosPseudoScience
 		// flask that SetEnabled put up stays.
 		void Animate(float now)
 		{
-			if (toolbar == null || !Settings.Enabled || uiHidden || now < nextFrame)
+			if (toolbar == null || uiHidden || now < nextFrame)
 				return;
+			if (!Settings.Enabled)
+			{
+				Blink(now);
+				return;
+			}
 			nextFrame = now + Icons.FRAME_TIME;
 			frame = (frame + 1) % Icons.FRAMES;
 			bool direct = stockButton != null && stockActive != null;
@@ -192,6 +228,29 @@ namespace SudosPseudoScience
 				ApplicationLauncherButton button = stockButton.GetValue(toolbar) as ApplicationLauncherButton;
 				if (button != null)
 					button.SetTexture(Icons.StockFrame(frame));
+			}
+		}
+
+		// While switched off, science ready blinks the button for a few seconds between the sparkling flask and the still one.
+		void Blink(float now)
+		{
+			if (blinkUntil <= 0f)
+				return;
+			bool done = now >= blinkUntil;
+			if (done)
+				blinkUntil = 0f;
+			nextFrame = now + Icons.FRAME_TIME;
+			frame = (frame + 1) % Icons.FRAMES;
+			bool lit = !done && Mathf.FloorToInt((blinkUntil - now) / 0.5f) % 2 == 0;
+			bool direct = stockButton != null && stockActive != null;
+			bool stockOn = !direct || (bool)stockActive.GetValue(toolbar);
+			// As in Animate: the stock button's name stays put and its picture is set straight on it.
+			toolbar.SetTexture(direct && stockOn ? Icons.Large(false, 0) : Icons.Large(lit, 0), Icons.Small(lit, frame));
+			if (direct && stockOn)
+			{
+				ApplicationLauncherButton button = stockButton.GetValue(toolbar) as ApplicationLauncherButton;
+				if (button != null)
+					button.SetTexture(lit ? Icons.StockFrame(frame) : Icons.StockOff());
 			}
 		}
 
@@ -228,8 +287,14 @@ namespace SudosPseudoScience
 		{
 			Settings.Enabled = on;
 			Settings.MarkDirty();
+			blinkUntil = 0f;
 			if (toolbar != null)
+			{
 				toolbar.SetTexture(Icons.Large(on, 0), Icons.Small(on, 0));
+				ApplicationLauncherButton button = stockButton != null ? stockButton.GetValue(toolbar) as ApplicationLauncherButton : null;
+				if (button != null && !on)
+					button.SetTexture(Icons.StockOff());
+			}
 			frame = 0;
 			Message(on ? "on" : "off");
 			nextScan = 0f;
@@ -290,7 +355,7 @@ namespace SudosPseudoScience
 			if (v == null)
 				return;
 			bool act = Settings.Enabled;
-			if (!act && !window.Visible)
+			if (!act && !window.Visible && !Settings.AlertWhenOff)
 				return;
 			Scan(v, act);
 		}
@@ -305,6 +370,7 @@ namespace SudosPseudoScience
 		void Scan(Vessel v, bool act)
 		{
 			Rows.Clear();
+			Sending = "";
 			ForgetFinished();
 			if (!ScienceGame())
 			{
@@ -316,15 +382,38 @@ namespace SudosPseudoScience
 				canAct = false;
 
 			ExperimentSituations sit = ScienceUtil.GetExperimentSituation(v);
+			string where = Localizer.Format(v.mainBody.displayName).Replace("^N", "") + ", " + SituationName(sit);
+			if (KerbalismHooks.Active)
+			{
+				KerbalismScan(v, act, canAct, where);
+				return;
+			}
 			Craft craft = Craft.Of(v);
-			Dictionary<string, List<Copy>> aboard = Copies(v, null);
-			foreach (Pending p in pending.Values)
-				AddCopy(aboard, p.Subject, p.Amount, p.Ratio, 1f);
 			List<ModuleScienceExperiment> exps = v.FindPartModulesImplementing<ModuleScienceExperiment>();
 			List<PartModule> scans = ScanModules(v);
+			if (canAct && Settings.Restore)
+				Restore(v, exps);
+			if (canAct && Settings.Transmit)
+				Transmit(v, exps);
+			Dictionary<string, List<Copy>> aboard = Copies(v, null);
+			// Subjects a copy is already on its way to a lab for, so each is run once.
+			HashSet<string> forLab = new HashSet<string>();
+			foreach (Pending p in pending.Values)
+			{
+				AddCopy(aboard, p.Subject, p.Amount, p.Ratio, 1f);
+				if (p.ForLab)
+					forLab.Add(p.Subject);
+			}
+			List<Want> wants = Settings.Contracts ? ContractWants.Find(v, sit) : null;
 
 			if (canAct && Settings.Collect)
 				Collect(v, exps, scans);
+
+			// While switched off, results ready now that weren't at the last look are told about.
+			if (act || v != readyOn)
+				lastReady.Clear();
+			readyOn = v;
+			HashSet<string> readyNow = new HashSet<string>();
 
 			int ready = 0;
 			int ran = 0;
@@ -335,10 +424,12 @@ namespace SudosPseudoScience
 				ScienceSubject subject;
 				float value;
 				string why;
+				Want want;
+				bool lab;
 				bool ok;
 				try
 				{
-					ok = Check(exp, h, v, sit, craft, aboard, out subject, out value, out why);
+					ok = Check(exp, h, v, sit, craft, aboard, wants, forLab, out subject, out value, out why, out want, out lab);
 				}
 				catch (Exception e)
 				{
@@ -347,6 +438,8 @@ namespace SudosPseudoScience
 					subject = null;
 					value = 0f;
 					why = h.Kind == Kind.Stock ? "Couldn't read this experiment" : "Couldn't read this mod's experiment";
+					want = null;
+					lab = false;
 					ok = false;
 				}
 				Row row = new Row();
@@ -357,12 +450,21 @@ namespace SudosPseudoScience
 				row.Good = ok;
 				if (ok)
 				{
-					ready++;
+					// Copies for a lab are worth nothing to R&D: they never stop time warp or count as science ready.
+					if (!lab)
+					{
+						ready++;
+						readyNow.Add(subject.id);
+						if (!act && !lastReady.Contains(subject.id))
+							Ready(string.IsNullOrEmpty(subject.title) ? row.Title : subject.title, value);
+					}
 					// Counted whether it runs or not, so a second experiment of the same kind shows as a copy.
 					AddCopy(aboard, subject.id, Amount(exp), exp.scienceValueRatio, 1f);
 					if (canAct)
 					{
-						Run(exp, h, subject, value, v);
+						Run(exp, h, subject, value, v, lab);
+						if (want != null)
+							want.Used = true;
 						row.Status = "Running: " + why;
 						ran++;
 					}
@@ -400,6 +502,9 @@ namespace SudosPseudoScience
 				if (ok)
 				{
 					ready++;
+					readyNow.Add(subject.id);
+					if (!act && !lastReady.Contains(subject.id))
+						Ready(row.Title, value);
 					AddCopy(aboard, subject.id, amount, 1f, 1f);
 					if (canAct)
 					{
@@ -410,6 +515,7 @@ namespace SudosPseudoScience
 				}
 				Rows.Add(row);
 			}
+			lastReady = readyNow;
 
 			if (act && Settings.StopWarp && ready > 0 && Warping() && Time.unscaledTime - lastWarpStop > 10f)
 			{
@@ -420,7 +526,6 @@ namespace SudosPseudoScience
 			if (canAct && Settings.LabClean)
 				CleanInLab(v, exps);
 
-			string where = Localizer.Format(v.mainBody.displayName).Replace("^N", "") + ", " + SituationName(sit);
 			if (!act)
 				Headline = "Off. " + where + ": " + ready + " ready.";
 			else if (v.isEVA && !Settings.Eva)
@@ -431,12 +536,105 @@ namespace SudosPseudoScience
 				Headline = where + ": " + (ran > 0 ? "running " + ran : "nothing new") + ".";
 		}
 
+		// While switched off: new science ready here. A line by the toolbar button, the button blinks, and the chime.
+		void Ready(string title, float value)
+		{
+			if (!Settings.AlertWhenOff)
+				return;
+			if (Settings.Messages)
+				Notes.Add(title, value.ToString("0.0") + " science ready");
+			blinkUntil = Time.unscaledTime + 5f;
+			Chime.Play(sound);
+		}
+
+		// Kerbalism's experiments: each switched on, as its Start button does, unless it's switched off here, broken,
+		// another of its kind is on, or it was on and has been switched off since. Kerbalism does the rest.
+		void KerbalismScan(Vessel v, bool act, bool canAct, string where)
+		{
+			float now = Time.unscaledTime;
+			int on = 0;
+			int started = 0;
+			foreach (PartModule m in KerbalismHooks.Experiments(v))
+			{
+				Row row = new Row();
+				row.Id = KerbalismHooks.Id(m);
+				row.Title = KerbalismHooks.Title(m);
+				row.Part = PartTitle(m);
+				try
+				{
+					if (KerbalismHooks.Running(m))
+					{
+						on++;
+						if (seenOn.Add(m))
+							leftOff.Remove(m);
+						if (starting.Remove(m))
+						{
+							if (Settings.Messages)
+								Notes.Add(row.Title, "started");
+							Chime.Play(sound);
+						}
+						string status = KerbalismHooks.Status(m);
+						row.Good = status == "Running" || status == "Forced";
+						if (status == "Waiting")
+							row.Status = "On: nothing new to collect here";
+						else if (status == "Issue")
+							row.Status = "On: " + KerbalismHooks.Issue(m);
+						else
+							row.Status = "On, collecting";
+					}
+					else
+					{
+						if (seenOn.Remove(m))
+							leftOff.Add(m);
+						float since;
+						if (Settings.Disabled.Contains(row.Id))
+							row.Status = "Switched off";
+						else if (KerbalismHooks.Broken(m))
+							row.Status = "Broken";
+						else if (leftOff.Contains(m))
+							row.Status = "Switched off by you: start it by hand";
+						else if (KerbalismHooks.RunningAboard(v, row.Id))
+							row.Status = "Another one aboard is on";
+						else if (!canAct)
+							row.Status = "Off";
+						else if (!v.IsControllable)
+							row.Status = "Needs control to start";
+						else if (starting.TryGetValue(m, out since) && now - since < 10f)
+							row.Status = "Starting";
+						else
+						{
+							starting[m] = now;
+							KerbalismHooks.Start(m);
+							row.Status = "Starting";
+							row.Good = true;
+							started++;
+						}
+					}
+				}
+				catch (Exception e)
+				{
+					Hooks.Warn(m, e);
+					row.Status = "Couldn't read this experiment";
+				}
+				Rows.Add(row);
+			}
+			if (!act)
+				Headline = "Off. " + where + ": " + on + " of Kerbalism's experiments on.";
+			else if (v.isEVA && !Settings.Eva)
+				Headline = "EVA experiments are off.";
+			else
+				Headline = where + ": " + on + " on" + (started > 0 ? ", starting " + started : "") + ". Kerbalism keeps and sends the results.";
+		}
+
 		// Every rule a player's own click would have to pass, plus the ones that keep it from wasting experiments.
 		bool Check(ModuleScienceExperiment exp, Hooks h, Vessel v, ExperimentSituations sit, Craft craft,
-			Dictionary<string, List<Copy>> aboard, out ScienceSubject subject, out float value, out string why)
+			Dictionary<string, List<Copy>> aboard, List<Want> wants, HashSet<string> forLab,
+			out ScienceSubject subject, out float value, out string why, out Want want, out bool lab)
 		{
 			subject = null;
 			value = 0f;
+			want = null;
+			lab = false;
 			// A real experiment the game knows, so its result is science and not something else a mod calls an experiment.
 			ScienceExperiment e = exp.experiment;
 			if (e == null) { why = "Not set up"; return false; }
@@ -495,19 +693,71 @@ namespace SudosPseudoScience
 				subject = Subject(e, v, sit);
 			}
 			if (subject == null) { why = "No subject here"; return false; }
-			return Weigh(subject, Amount(exp), exp.scienceValueRatio, craft, aboard, out value, out why);
+			want = WantFor(wants, e, subject, aboard);
+			bool refused;
+			if (Weigh(subject, Amount(exp), exp.scienceValueRatio, craft, aboard, want, out value, out why, out refused))
+				return true;
+			want = null;
+			// Not worth running for R&D, but a crewed lab that hasn't studied it would take a copy. Never a one-shot
+			// experiment, and never what the player discarded here.
+			if (!refused && Settings.LabCopies && h.Kind == Kind.Stock && exp.rerunnable && sendDataToLab != null &&
+				!forLab.Contains(subject.id) && LabWants(v, subject, Amount(exp), exp.xmitDataScalar))
+			{
+				forLab.Add(subject.id);
+				lab = true;
+				why = "A copy for the lab";
+				return true;
+			}
+			return false;
 		}
 
-		// What a result for the subject would earn, and whether that's enough to run it for.
+		// The first unfinished contract wish this experiment's result would answer. One that's done once a result reaches
+		// home needs only one result aboard.
+		static Want WantFor(List<Want> wants, ScienceExperiment e, ScienceSubject subject, Dictionary<string, List<Copy>> aboard)
+		{
+			if (wants == null)
+				return null;
+			foreach (Want w in wants)
+			{
+				if (w.Used || (w.Experiment.Length > 0 && w.Experiment != e.id) || !w.Fits(subject))
+					continue;
+				if (!w.EvenCopies && AnyAboard(aboard, w))
+					continue;
+				return w;
+			}
+			return null;
+		}
+
+		static bool AnyAboard(Dictionary<string, List<Copy>> aboard, Want w)
+		{
+			foreach (string id in aboard.Keys)
+			{
+				ScienceSubject s = ResearchAndDevelopment.GetSubjectByID(id);
+				if (s != null && w.Fits(s))
+					return true;
+			}
+			return false;
+		}
+
+		// What a result for the subject would earn, and whether that's enough to run it for. 'want': an active contract
+		// asks for it, so it runs even if it's worth little, and for a survey even as a copy. 'refused': the player
+		// discarded it on this craft.
 		static bool Weigh(ScienceSubject subject, float amount, float ratio, Craft craft, Dictionary<string, List<Copy>> aboard,
-			out float value, out string why)
+			Want want, out float value, out string why, out bool refused)
 		{
 			List<Copy> copies;
 			aboard.TryGetValue(subject.id, out copies);
 			bool copy = copies != null && copies.Count > 0;
 			value = Worth(amount, ratio, subject, copies);
+			refused = false;
 			string held = craft != null ? craft.HeldBack(subject.id, value) : null;
-			if (held != null) { why = held; return false; }
+			if (held != null) { why = held; refused = true; return false; }
+			bool worth = !copy && value >= 0.01f && value >= Settings.MinScience;
+			if (!worth && want != null && (want.EvenCopies || !copy))
+			{
+				why = value.ToString("0.0") + " science, for a contract: " + want.Contract;
+				return true;
+			}
 			// A second copy earns less than the first and uses up an experiment: worth the player's thought, never run
 			// automatically. The row says what it would earn, so the player can run it by hand.
 			if (copy)
@@ -555,7 +805,8 @@ namespace SudosPseudoScience
 			subject = ResearchAndDevelopment.GetSubjectByID(data.subjectID);
 			if (subject == null) { why = "No subject here"; return false; }
 			amount = data.dataAmount;
-			if (!Weigh(subject, amount, data.scienceValueRatio, craft, aboard, out value, out why))
+			bool refused;
+			if (!Weigh(subject, amount, data.scienceValueRatio, craft, aboard, null, out value, out why, out refused))
 			{
 				// SCANsat counts less than 30% of the map as nothing yet.
 				if (why == "No science left here" && subject.science < subject.scienceCap - 0.01f)
@@ -705,8 +956,7 @@ namespace SudosPseudoScience
 				{
 					if (d == null || d == skip)
 						continue;
-					float xmit = d.baseTransmitValue > 0f ? Mathf.Clamp01(d.baseTransmitValue * (1f + d.transmitBonus)) : 1f;
-					AddCopy(aboard, d.subjectID, d.dataAmount, d.scienceValueRatio, xmit);
+					AddCopy(aboard, d.subjectID, d.dataAmount, d.scienceValueRatio, Sent(d));
 				}
 			}
 		}
@@ -724,6 +974,271 @@ namespace SudosPseudoScience
 			c.Ratio = ratio > 0f ? ratio : 1f;
 			c.Xmit = xmit;
 			list.Add(c);
+		}
+
+		// A copy run for a lab, handed to it with the results window's own lab button (sendDataToLab): the lab studies it
+		// and the experiment is emptied. Left alone while its results window is open, for the player.
+		static void ToLab(ModuleScienceExperiment exp, Pending p)
+		{
+			if (exp == null || sendDataToLab == null)
+				return;
+			ScienceData[] data = exp.GetData();
+			if (data == null || data.Length == 0 || Open(data))
+				return;
+			try
+			{
+				data[0].labValue = LabValue(exp.vessel, data[0]);
+				sendDataToLab.Invoke(exp, new object[] { data[0] });
+				if (Settings.Messages)
+					Notes.Add(p.Title, "to the lab");
+			}
+			catch (Exception e)
+			{
+				Hooks.Warn(exp, e);
+			}
+		}
+
+		// Whether a crewed lab aboard would study a result for the subject: the same search the results window's lab
+		// button makes (manned, room for it, not studied there yet, not busy).
+		static bool LabWants(Vessel v, ScienceSubject subject, float amount, float xmit)
+		{
+			if (v.FindPartModuleImplementing<ModuleScienceLab>() == null)
+				return false;
+			ScienceData probe = new ScienceData(amount, xmit, 0f, subject.id, subject.title, false, 0u);
+			probe.labValue = LabValue(v, probe);
+			return probe.labValue > 0f && new ScienceLabSearch(v, probe).NextLabForDataFound;
+		}
+
+		// What a result is worth to a lab, worked out as the results window does (ExperimentResultDialogPage's
+		// UpdatePageLabValue). Results run quietly never open that window, so the game never works it out for them.
+		static float LabValue(Vessel v, ScienceData data)
+		{
+			ModuleScienceLab lab = v.FindPartModuleImplementing<ModuleScienceLab>();
+			ScienceSubject subject = ResearchAndDevelopment.GetSubjectByID(data.subjectID);
+			if (lab == null || subject == null)
+				return 0f;
+			float value = ResearchAndDevelopment.GetReferenceDataValue(data.dataAmount, subject);
+			if (v.Landed)
+				value *= 1f + lab.SurfaceBonus;
+			if (FlightGlobals.currentMainBody != null && data.subjectID.Contains(FlightGlobals.currentMainBody.bodyName))
+				value *= 1f + lab.ContextBonus;
+			if ((v.Landed || v.Splashed) && v.mainBody == FlightGlobals.GetHomeBody())
+				value *= lab.homeworldMultiplier;
+			return Mathf.Round(value);
+		}
+
+		// "Restore used experiments with a scientist aboard": what a scientist's Restore does on EVA
+		// (CleanUpExperimentExternal), for the experiments that offer it, without going outside.
+		void Restore(Vessel v, List<ModuleScienceExperiment> exps)
+		{
+			if (!HasScientist(v))
+				return;
+			foreach (ModuleScienceExperiment exp in exps)
+			{
+				if (!exp.Inoperable || !exp.resettableOnEVA || Count(exp) > 0)
+					continue;
+				if (Hooks.Of(exp).Kind != Kind.Stock || Settings.Disabled.Contains(exp.experimentID))
+					continue;
+				if (resetting != null && (bool)resetting.GetValue(exp))
+					continue;
+				try
+				{
+					exp.Inoperable = false;
+					exp.ResetExperiment();
+					if (Settings.Messages)
+						Notes.Add(PartTitle(exp), "restored");
+				}
+				catch (Exception e)
+				{
+					Hooks.Warn(exp, e);
+				}
+			}
+		}
+
+		// Anyone aboard with a scientist's skill to restore experiments.
+		static bool HasScientist(Vessel v)
+		{
+			foreach (ProtoCrewMember c in v.GetVesselCrew())
+			{
+				if (c != null && c.HasEffect<ScienceResetSkill>())
+					return true;
+			}
+			return false;
+		}
+
+		// "Send results home": the Transmit button's own path (ModuleScienceExperiment.sendDataToComms) for every result
+		// aboard that sending would earn at least the minimum return for. One send at a time, through the best antenna
+		// with a connection home, only if the batteries keep the charge asked for after it.
+		void Transmit(Vessel v, List<ModuleScienceExperiment> exps)
+		{
+			IScienceDataTransmitter radio = ScienceUtil.GetBestTransmitter(v);
+			if (radio == null || !radio.CanTransmit())
+			{
+				Sending = "No connection home";
+				return;
+			}
+			if (radio.IsBusy())
+			{
+				Sending = "Sending...";
+				return;
+			}
+			// One-shot experiments by id, so their results are known wherever they're kept.
+			HashSet<string> oneShot = new HashSet<string>();
+			foreach (ModuleScienceExperiment exp in exps)
+			{
+				if (Hooks.Of(exp).OneShot(exp))
+					oneShot.Add(exp.experimentID);
+			}
+			Dictionary<string, float> earned = QueuedScience(v);
+			List<ScienceData> batch = new List<ScienceData>();
+			List<IScienceDataContainer> from = new List<IScienceDataContainer>();
+			List<float> bonuses = new List<float>();
+			List<float> gains = new List<float>();
+			float mits = 0f;
+			float multiplier = HighLogic.CurrentGame.Parameters.Career.ScienceGainMultiplier;
+			foreach (IScienceDataContainer box in v.FindPartModulesImplementing<IScienceDataContainer>())
+			{
+				if (box is ModuleScienceLab)
+					continue;
+				PartModule m = box as PartModule;
+				if (m != null && pending.ContainsKey(m))
+					continue;
+				ModuleScienceExperiment held = box as ModuleScienceExperiment;
+				if (held != null && (Settings.Disabled.Contains(held.experimentID) ||
+					(Hooks.Of(held).Kind == Kind.Unsupported && !Settings.Unsupported)))
+					continue;
+				ScienceData[] data;
+				try
+				{
+					data = box.GetData();
+				}
+				catch (Exception e)
+				{
+					Hooks.Warn(box, e);
+					continue;
+				}
+				// The player hasn't chosen yet in the results window.
+				if (data == null || data.Length == 0 || Open(data))
+					continue;
+				foreach (ScienceData d in data)
+				{
+					if (d == null || d.baseTransmitValue <= 0f)
+						continue;
+					int at = d.subjectID.IndexOf('@');
+					if (!Settings.TransmitOneShot && at > 0 && oneShot.Contains(d.subjectID.Substring(0, at)))
+						continue;
+					ScienceSubject s = ResearchAndDevelopment.GetSubjectByID(d.subjectID);
+					if (s == null)
+						continue;
+					float science;
+					if (!earned.TryGetValue(s.id, out science))
+						science = s.science;
+					float ratio = d.scienceValueRatio > 0f ? d.scienceValueRatio : 1f;
+					float home = Gain(d.dataAmount, ratio, 1f, s, science);
+					float bonus = Bonus(v, home, Gain(d.dataAmount, ratio, d.baseTransmitValue, s, science));
+					float sent = Gain(d.dataAmount, ratio, Mathf.Clamp01(d.baseTransmitValue * bonus), s, science);
+					if (home < 0.01f || sent < 0.01f || sent < home * Settings.TransmitMin / 100f - 0.0001f)
+						continue;
+					earned[s.id] = science + sent;
+					batch.Add(d);
+					bonuses.Add(bonus);
+					from.Add(box);
+					gains.Add(sent * multiplier);
+					mits += d.dataAmount;
+				}
+			}
+			if (batch.Count == 0)
+				return;
+			if (!CheatOptions.InfiniteElectricity)
+			{
+				double charge, capacity;
+				v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out charge, out capacity, true);
+				double cost = mits * radio.DataResourceCost;
+				if (charge - cost < capacity * Settings.TransmitReserve / 100.0)
+				{
+					Sending = "Waiting for charge: sending needs " + cost.ToString("0") + " EC and keeping " + Settings.TransmitReserve.ToString("0") + "%";
+					return;
+				}
+			}
+			// As the results window does on opening: the radio sends base x bonus, and a result never shown there has 0.
+			for (int i = 0; i < batch.Count; i++)
+				batch[i].transmitBonus = bonuses[i];
+			try
+			{
+				radio.TransmitData(batch);
+			}
+			catch (Exception e)
+			{
+				Debug.LogWarning("[SudosPseudoScience] Couldn't send results home: " + e.Message);
+				return;
+			}
+			for (int i = 0; i < batch.Count; i++)
+			{
+				try
+				{
+					// As after the Transmit button: the experiment is emptied, used up if it can't run again, and cools down.
+					from[i].DumpData(batch[i]);
+					ModuleScienceExperiment exp = from[i] as ModuleScienceExperiment;
+					if (exp != null && exp.useCooldown)
+						exp.cooldownToGo = exp.cooldownTimer;
+				}
+				catch (Exception e)
+				{
+					Hooks.Warn(from[i], e);
+				}
+				if (Settings.Messages)
+					Notes.Add(batch[i].title, "sending " + gains[i].ToString("0.0") + " science");
+			}
+			Sending = "Sending " + batch.Count + (batch.Count == 1 ? " result" : " results") + " home";
+		}
+
+		// The transmit bonus the results window gives a result (ExperimentResultDialogPage): 1, plus CommNet's bonus for
+		// the signal home, cut so that sending never earns more than bringing it home. 'atBase' is what sending earns
+		// with no bonus.
+		static float Bonus(Vessel v, float home, float atBase)
+		{
+			float bonus = 1f;
+			if (CommNet.CommNetScenario.CommNetEnabled && v.connection != null)
+			{
+				CommNet.CommNode node = v.connection.Comm;
+				CommNet.CommPath path = v.connection.ControlPath;
+				if (node != null && node.scienceCurve != null && path != null)
+					bonus += (float)node.scienceCurve.Evaluate(path.signalStrength);
+			}
+			if (atBase > 0f && atBase * bonus > home)
+				bonus = home / atBase;
+			return bonus;
+		}
+
+		// The share of a result's worth the radio sends home: base x bonus, as the game counts it.
+		static float Sent(ScienceData d)
+		{
+			return d.baseTransmitValue > 0f ? Mathf.Clamp01(d.baseTransmitValue * d.transmitBonus) : 1f;
+		}
+
+		// The science each subject will have once what's on its way home by radio has arrived.
+		static Dictionary<string, float> QueuedScience(Vessel v)
+		{
+			Dictionary<string, float> earned = new Dictionary<string, float>();
+			if (transmissionQueue == null)
+				return earned;
+			foreach (ModuleDataTransmitter radio in v.FindPartModulesImplementing<ModuleDataTransmitter>())
+			{
+				List<ScienceData> queue = transmissionQueue.GetValue(radio) as List<ScienceData>;
+				if (queue == null)
+					continue;
+				foreach (ScienceData d in queue)
+				{
+					ScienceSubject s = d != null ? ResearchAndDevelopment.GetSubjectByID(d.subjectID) : null;
+					if (s == null)
+						continue;
+					float science;
+					if (!earned.TryGetValue(s.id, out science))
+						science = s.science;
+					earned[s.id] = science + Gain(d.dataAmount, d.scienceValueRatio > 0f ? d.scienceValueRatio : 1f, Sent(d), s, science);
+				}
+			}
+			return earned;
 		}
 
 		// Wraps the Discard button of every page in the game's results window, whoever ran the experiment.
@@ -801,11 +1316,14 @@ namespace SudosPseudoScience
 
 		// Stock and built-in mods follow "Open the game's results window". Unsupported mods' experiments are always run by pressing the
 		// experiment's own button, so its own code, checks and window run exactly as for the player.
-		void Run(ModuleScienceExperiment exp, Hooks h, ScienceSubject subject, float value, Vessel v)
+		// 'lab': a copy for a crewed lab, handed to it once it shows up (see ForgetFinished).
+		void Run(ModuleScienceExperiment exp, Hooks h, ScienceSubject subject, float value, Vessel v, bool lab)
 		{
 			string title = string.IsNullOrEmpty(subject.title) ? exp.experiment.experimentTitle : subject.title;
 			Pending p = Watch(exp, subject, Amount(exp), exp.scienceValueRatio, value, title, v, h.Kind != Kind.Stock);
-			bool loud = Settings.ResultsWindow || h.Kind == Kind.Unsupported;
+			p.ForLab = lab;
+			// A copy for a lab goes straight to it, so its window never opens.
+			bool loud = (Settings.ResultsWindow && !lab) || h.Kind == Kind.Unsupported;
 			try
 			{
 				switch (h.Kind)
@@ -852,14 +1370,18 @@ namespace SudosPseudoScience
 				Failed(exp);
 				return;
 			}
-			// The game's own experiments always give their result. Others are told about once it shows up.
-			if (!p.Verify)
+			// The game's own experiments always give their result. Others are told about once it shows up, and copies
+			// for a lab once the lab has them.
+			if (!p.Verify && !lab)
 				Note(p);
+			if (!lab)
+				Chime.Play(sound);
 		}
 
 		void RunScan(PartModule m, ScanHooks h, ScienceSubject subject, float amount, float value, string title, Vessel v)
 		{
 			Watch(m, subject, amount, 1f, value, title, v, true);
+			Chime.Play(sound);
 			try
 			{
 				// Silent skips SCANsat's results window; not silent is the same as pressing Analyze.
@@ -933,7 +1455,9 @@ namespace SudosPseudoScience
 				else if (Count(m) > 0 || (p.Verify && Arrived(p)))
 				{
 					done.Add(m);
-					if (!p.Noted)
+					if (p.ForLab)
+						ToLab(m as ModuleScienceExperiment, p);
+					else if (!p.Noted)
 						Note(p);
 				}
 				else if (p.Verify && now - p.Started > VERIFY)

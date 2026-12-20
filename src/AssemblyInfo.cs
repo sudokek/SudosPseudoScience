@@ -1,10 +1,11 @@
 using System.Reflection;
 
 [assembly: AssemblyTitle("SudosPseudoScience")]
-[assembly: AssemblyDescription("Runs science experiments automatically, by the game's own rules.")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyDescription("Run pseudo science with Sudo's Pseudo Science techniques!")]
+[assembly: AssemblyVersion("0.11.0.0")]
+[assembly: AssemblyFileVersion("0.11.0.0")]
+[assembly: AssemblyInformationalVersion(SudosPseudoScience.Mod.VERSION)]
 
-[assembly: KSPAssembly("SudosPseudoScience", 1, 0)]
+[assembly: KSPAssembly("SudosPseudoScience", 0, 10)]
 [assembly: KSPAssemblyDependency("ToolbarController", 1, 0)]
 [assembly: KSPAssemblyDependency("ClickThroughBlocker", 1, 0)]
