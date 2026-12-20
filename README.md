@@ -1,4 +1,4 @@
-# Sudo's Pseudo Science: source
+# Sudo's Pseudo Science
 
 A KSP 1.12.5 mod that runs science experiments automatically, by the game's own rules. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
 
@@ -14,12 +14,10 @@ A KSP 1.12.5 mod that runs science experiments automatically, by the game's own 
   - `Kerbalism.cs` drives Kerbalism's experiments by reflection when its science is in the game: it switches them on and leaves the rest to Kerbalism.
   - `Chime.cs` makes the sound for new science in code, so there's no sound file.
   - `Hooks.cs` recognises other mods' experiments by reflection, so none of them has to be installed: DMagic (and DMagic's ModuleScienceAnimateGeneric, by its methods), Station Science and SCANsat by name. Anything else is Unsupported.
-  - `Icons.cs` holds the toolbar icon's frames.
-- `art/source/`: the wizard's flask, made with PixelLab (`wizard_38.png`) and shrunk for Blizzy's toolbar (`wizard_24.png`).
-- `art/make_icons.ps1` animates the flask into `GameData/SudosPseudoScience/Icons/`: 12 frames each at 38px and 24px while on (sparkles twinkle, bubbles rise), and one still frame each while off. It also strips the label PixelLab drew on the flask, filling it with liquid.
-- `art/candidates/`: every version PixelLab made, for picking a different one.
-- `art/make_preview.ps1` writes `art/preview.html`, the icon animating at the mod's speed with an on/off switch.
+  - `Icons.cs` loads the toolbar icon's frames.
 - `GameData/SudosPseudoScience/`: what goes into the game's GameData folder.
+  - `Icons/`: the toolbar button, a wizard's flask: 12 frames each at 38px and 24px while on (sparkles twinkle, bubbles rise), and one still frame each while off.
+  - `Flags/`: three flags made from the flask, 256×160. The game puts anything in a mod's `Flags` folder in its flag picker.
 
 ## The toolbar animation
 
@@ -31,9 +29,9 @@ ToolbarControl's `SetTexture` reads the image from disk and makes a new texture 
 powershell -File build.ps1
 ```
 
-This compiles against your own KSP install with the .NET Framework compiler that comes with Windows. Pass `-Ksp "<KSP folder>"` if the game isn't at `D:\Games\steamapps\common\Kerbal Space Program`, and `-Install` to copy the mod into the game's GameData. Installing never overwrites `PluginData`, so players keep their settings.
+This finds KSP in your Steam libraries and compiles against it with the .NET Framework compiler that comes with Windows. For a copy outside Steam, add `-Ksp "<your KSP folder>"`. Add `-Install` to copy the mod into that game's GameData. Installing never overwrites `PluginData`, so players keep their settings.
 
-## How it stays honest
+## By the game's own rules
 
 It never builds a result itself. Stock experiments are described here; other mods follow below. With the results window off (the default), an experiment runs through the game's own `gatherData`, the routine staging uses, without the window. With it on, it runs through its own `DeployExperiment`, exactly what a click does, and its result opens in the game's results window. Either way it runs only after passing the same checks a click would:
 
@@ -46,6 +44,8 @@ It never builds a result itself. Stock experiments are described here; other mod
 - any EVA situation is valid
 
 On top of those, it never runs an experiment worth less than the minimum, and never runs a second copy of a subject already on board, in a container, or queued in a transmitter. The row still shows what a copy would earn. That figure applies the game's own formula from `ResearchAndDevelopment.GetScienceValue` once per copy, since each copy earns less than the one before. It also skips subjects the player discarded on that craft, unless the craft's "ask again" choices allow them.
+
+"Send results home" uses the antenna `ScienceUtil.GetBestTransmitter` picks, only when its `CanTransmit()` says there's a connection, so RemoteTech's antennas follow RemoteTech's rules. Each result is valued as the results window values it: its transmit value times 1 plus CommNet's science bonus for the signal strength, capped at what bringing it home earns. The game only sets that bonus when a result's window opens, and a result that never had one has a bonus of 0, which the radio sends for nothing. So the mod writes the bonus into each result before handing the batch to the antenna's `TransmitData`.
 
 "Stop time warp" drops the stock rate to 1× (which also covers BetterTimeWarp, since it only re-scales the stock rates), cancels the stock warp-to, and aborts MechJeb's Warp Helper by reflection if MechJeb is installed. MechJeb's autopilots give up their own warp when someone else drops the rate.
 
