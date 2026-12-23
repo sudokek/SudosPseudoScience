@@ -321,7 +321,8 @@ namespace SudosPseudoScience
 				Changed();
 			}
 			Toggle(ref Settings.OneShot, "Run one-shot experiments",
-				"Mystery Goo, the Materials Bay and other experiments that only work once. Each runs once, where its result is worth the most so far.");
+				"Mystery Goo, the Materials Bay and other experiments that only work once. Each runs at the first place its result is worth your minimum.");
+			OneShotLimit();
 			Toggle(ref Settings.Unsupported, "Run unsupported mod experiments",
 				"Experiments this mod doesn't know: presses their own button, only for real science worth the minimum. Their window always opens.");
 			Toggle(ref Settings.Eva, "Run experiments on EVA",
@@ -331,6 +332,28 @@ namespace SudosPseudoScience
 			Toggle(ref Settings.Contracts, "Run what contracts need",
 				"Runs what an active contract asks for here even below the minimum science: a survey's experiment at its waypoint, " +
 				"even as a second copy, and one result for a contract that wants science from this place brought home.");
+		}
+
+		// On one row under "Run one-shot experiments": a switch, then the slider and number box it turns on.
+		void OneShotLimit()
+		{
+			bool was = GUI.enabled;
+			GUILayout.BeginHorizontal();
+			GUILayout.Space(INDENT);
+			GUI.enabled = was && Settings.OneShot;
+			Toggle(ref Settings.OneShotLimit, "Only if worth at least",
+				"Saves one-shot experiments for a result worth at least this much, so Mystery Goo isn't used up on the launch pad for 3 science. " +
+				"The minimum above still counts too.");
+			GUI.enabled = was && Settings.OneShot && Settings.OneShotLimit;
+			// The slider moves by 1. Anything up to 500 can be typed.
+			float least = Number("oneshot", Settings.OneShotLeast, 1f, 50f, 1f, 500f, delegate(float m) { return Mathf.Round(m); }, "0.##", null);
+			if (least != Settings.OneShotLeast)
+			{
+				Settings.OneShotLeast = least;
+				Changed();
+			}
+			GUI.enabled = was;
+			GUILayout.EndHorizontal();
 		}
 
 		void Results()
@@ -360,7 +383,7 @@ namespace SudosPseudoScience
 				Changed();
 			}
 			GUILayout.Label(new GUIContent("Keep at least this much charge", "A send only starts if the batteries still hold this share of their capacity after it, " +
-				"so sending never flattens them."), dim);
+				"so sending never flattens them. Anything that needs more charge than that waits."), dim);
 			float keep = Number("charge", Settings.TransmitReserve, 0f, 100f, 0f, 100f, delegate(float m) { return Mathf.Round(m); }, "0", "%");
 			if (Mathf.Round(keep) != Settings.TransmitReserve)
 			{

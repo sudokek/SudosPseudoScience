@@ -53,6 +53,7 @@ If you'd rather choose for each one, switch on **Open the game's results window*
 | Minimum science per experiment | 1.0 | Runs an experiment only if its result is worth at least this much. The slider moves by 0.1 below 1 and by 0.5 above, up to 20; type up to 100. |
 | Look for new science every | 1 s | How often it checks the vessel. |
 | Run one-shot experiments | on | Mystery Goo, the Materials Bay and similar experiments, each once. |
+| ↳ Only if worth at least | off (10) | Saves one-shot experiments for a result worth at least this much, so Mystery Goo isn't used up on the launch pad for 3 science. The minimum above still counts too. The slider goes from 1 to 50; type up to 500. |
 | Run unsupported mod experiments | off | Experiments from mods without built-in support. See [Other mods](#other-mods). |
 | Run experiments on EVA | on | EVA reports, surface samples and EVA kit experiments. |
 | ↳ Not while on a ladder or tumbling | on | Waits until the kerbal lets go of the ladder and is upright again. |
@@ -67,7 +68,7 @@ If you'd rather choose for each one, switch on **Open the game's results window*
 | ↳ Move one-shot results too | off | The game then marks those experiments used up until they're cleaned. |
 | Send results home | off | Sends results home by radio, as the Transmit button does, one send at a time, through the best antenna with a connection home. The rest stay aboard to be brought home. |
 | ↳ Minimum return to send | 100% | Only results that sending earns at least this share of bringing home for. 100%: only results that lose nothing by radio, such as crew and EVA reports. A strong signal's bonus counts, as in the game's results window. 1 to 100. |
-| ↳ Keep at least this much charge | 20% | A send only starts if the batteries still hold this share of their capacity after it. 0 to 100. |
+| ↳ Keep at least this much charge | 20% | A send only starts if the batteries still hold this share of their capacity after it. A result that needs more charge than that waits, and the others go without it. 0 to 100. |
 | ↳ Send one-shot results too | off | Mystery Goo, the Materials Bay and similar, wherever their results are kept. |
 | Clean used experiments in a crewed lab | off | Uses the lab's own Clean Experiments, which costs its resources. |
 | Restore used experiments with a scientist aboard | off | What a scientist's Restore does on EVA, from inside the craft. Pairs with moving or sending one-shot results. |

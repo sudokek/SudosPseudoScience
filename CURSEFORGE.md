@@ -10,9 +10,9 @@ The name's a joke. The science isn't. It doesn't cheat:
 
 - No duplicates. If a result is already on board, in a container, or on its way home by radio, it's left alone. The window still tells you what a second copy would be worth, in case you want it anyway. The only exceptions are ones you switch on, for a survey contract or a crewed lab.
 
-- No junk. You set how much science an experiment has to be worth before it runs.
+- No junk. You set how much science an experiment has to be worth before it runs. If you'd still like to know about the smaller ones, there's a switch that shows a note for each, with no sound, so you can run it yourself.
 
-- One-shot experiments stay one-shot. Goo and Materials Bays run once, and resetting them still takes a scientist or a lab. There's an opt-in switch that lets a scientist reset them from inside the craft instead of going on EVA.
+- One-shot experiments stay one-shot. Goo and Materials Bays run once, and resetting them still takes a scientist or a lab. You can give them a higher minimum of their own, so your Goo isn't used up on the launch pad for 3 science. There's an opt-in switch that lets a scientist reset them from inside the craft instead of going on EVA.
 
 ## What else it does
 

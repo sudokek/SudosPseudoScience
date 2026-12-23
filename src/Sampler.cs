@@ -17,7 +17,7 @@ namespace SudosPseudoScience
 		public const string NAME = "Sudo's Pseudo Science";
 		public const string AUTHOR = "sudokek";
 		// Shown at the bottom of the settings window. Keep SudosPseudoScience.version and AssemblyInfo in step with it.
-		public const string VERSION = "1.1";
+		public const string VERSION = "1.2";
 		public const string ICONS = "SudosPseudoScience/Icons/";
 	}
 
@@ -65,6 +65,17 @@ namespace SudosPseudoScience
 			public float Amount;
 			public float Ratio;
 			public float Xmit;
+		}
+
+		// A result handed to another mod's antenna, such as RemoteTech's, whose queue can't be read. It counts as on its way
+		// home until that antenna is done.
+		class Handed
+		{
+			public IScienceDataTransmitter Radio;
+			public Vessel Vessel;
+			public string Subject;
+			public Copy Copy;
+			public float At;
 		}
 
 		// Wraps the results window's Discard button for one page, so the craft remembers what the player turned down.
@@ -126,12 +137,17 @@ namespace SudosPseudoScience
 		readonly HashSet<PartModule> seenOn = new HashSet<PartModule>();
 		readonly HashSet<PartModule> leftOff = new HashSet<PartModule>();
 		readonly Dictionary<PartModule, float> starting = new Dictionary<PartModule, float>();
+		static readonly List<Handed> handed = new List<Handed>();
+		// The parts of a look that have failed, so each is written to the log once.
+		static readonly HashSet<string> failedSteps = new HashSet<string>();
 
 		static MethodInfo gatherData;
 		static MethodInfo validEva;
 		static FieldInfo stockButton;
 		static FieldInfo stockActive;
 		static FieldInfo transmissionQueue;
+		static FieldInfo commStream;
+		static FieldInfo streamSent;
 		static FieldInfo resetting;
 		static MethodInfo sendDataToLab;
 		static readonly Vector3[] corners = new Vector3[4];
@@ -139,6 +155,7 @@ namespace SudosPseudoScience
 		void Start()
 		{
 			Instance = this;
+			handed.Clear();
 			Settings.Load();
 			window = new Window(this);
 			const BindingFlags hidden = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -150,6 +167,9 @@ namespace SudosPseudoScience
 			transmissionQueue = typeof(ModuleDataTransmitter).GetField("transmissionQueue", hidden);
 			if (transmissionQueue == null)
 				Debug.LogWarning("[SudosPseudoScience] The game's transmissionQueue wasn't found: results being sent home won't count as aboard.");
+			// The one a radio is sending right now is off that queue already.
+			commStream = typeof(ModuleDataTransmitter).GetField("commStream", hidden);
+			streamSent = typeof(RnDCommsStream).GetField("dataOut", hidden);
 			// An experiment being restored, so it isn't restored twice; and the lab button of the results window.
 			resetting = typeof(ModuleScienceExperiment).GetField("resettingExperiment", hidden);
 			sendDataToLab = typeof(ModuleScienceExperiment).GetMethod("sendDataToLab", hidden, null, new Type[] { typeof(ScienceData) }, null);
@@ -383,9 +403,9 @@ namespace SudosPseudoScience
 			List<ModuleScienceExperiment> exps = v.FindPartModulesImplementing<ModuleScienceExperiment>();
 			List<PartModule> scans = ScanModules(v);
 			if (canAct && Settings.Restore)
-				Restore(v, exps);
+				Step("restoring experiments", delegate { Restore(v, exps); });
 			if (canAct && Settings.Transmit)
-				Transmit(v, exps);
+				Step("sending results home", delegate { Transmit(v, exps); });
 			Dictionary<string, List<Copy>> aboard = Copies(v, null);
 			// Subjects a copy is already on its way to a lab for, so each is run once.
 			HashSet<string> forLab = new HashSet<string>();
@@ -395,10 +415,12 @@ namespace SudosPseudoScience
 				if (p.ForLab)
 					forLab.Add(p.Subject);
 			}
-			List<Want> wants = Settings.Contracts ? ContractWants.Find(v, sit) : null;
+			List<Want> wants = null;
+			if (Settings.Contracts)
+				Step("reading contracts", delegate { wants = ContractWants.Find(v, sit); });
 
 			if (canAct && Settings.Collect)
-				Collect(v, exps, scans);
+				Step("moving results", delegate { Collect(v, exps, scans); });
 
 			// While switched off, results ready now that weren't at the last look are told about.
 			if (act || v != readyOn)
@@ -520,23 +542,39 @@ namespace SudosPseudoScience
 			}
 			lastReady = readyNow;
 
-			if (act && Settings.StopWarp && ready > 0 && Warping() && Time.unscaledTime - lastWarpStop > 10f)
+			// Not for a kerbal's own experiments while they're switched off: nothing would be run.
+			bool evaOff = v.isEVA && !Settings.Eva;
+			if (act && !evaOff && Settings.StopWarp && ready > 0 && Warping() && Time.unscaledTime - lastWarpStop > 10f)
 			{
 				lastWarpStop = Time.unscaledTime;
 				StopWarp(v);
 				Message("stopped time warp for new science");
 			}
 			if (canAct && Settings.LabClean)
-				CleanInLab(v, exps);
+				Step("cleaning in the lab", delegate { CleanInLab(v, exps); });
 
 			if (!act)
 				Headline = "Off. " + where + ": " + ready + " ready.";
-			else if (v.isEVA && !Settings.Eva)
+			else if (evaOff)
 				Headline = "EVA experiments are off.";
 			else if (v.packed)
 				Headline = "Waiting for time warp to end. " + where + ": " + ready + " ready.";
 			else
 				Headline = where + ": " + (ran > 0 ? "running " + ran : "nothing new") + ".";
+		}
+
+		// One part of a look at the vessel. If another mod's part breaks it, the rest of the look still goes ahead.
+		static void Step(string what, Action step)
+		{
+			try
+			{
+				step();
+			}
+			catch (Exception e)
+			{
+				if (failedSteps.Add(what))
+					Debug.LogWarning("[SudosPseudoScience] Something went wrong while " + what + ": " + e);
+			}
 		}
 
 		// While switched off: new science ready here. A line by the toolbar button, the button blinks, and the chime.
@@ -709,7 +747,11 @@ namespace SudosPseudoScience
 			if (subject == null) { why = "No subject here"; return false; }
 			want = WantFor(wants, e, subject, aboard);
 			bool refused;
-			if (Weigh(subject, Amount(exp), exp.scienceValueRatio, craft, aboard, want, out value, out why, out refused, out under))
+			// One-shot experiments can wait for a better place: then the higher of the two minimums counts.
+			float least = Settings.MinScience;
+			if (Settings.OneShotLimit && h.OneShot(exp))
+				least = Mathf.Max(least, Settings.OneShotLeast);
+			if (Weigh(subject, Amount(exp), exp.scienceValueRatio, least, craft, aboard, want, out value, out why, out refused, out under))
 				return true;
 			want = null;
 			// Not worth running for R&D, but a crewed lab that hasn't studied it would take a copy. Never a one-shot
@@ -753,10 +795,10 @@ namespace SudosPseudoScience
 			return false;
 		}
 
-		// What a result for the subject would earn, and whether that's enough to run it for. 'want': an active contract
-		// asks for it, so it runs even if it's worth little, and for a survey even as a copy. 'refused': the player
-		// discarded it on this craft. 'under': being worth less than the minimum is all that stops it.
-		static bool Weigh(ScienceSubject subject, float amount, float ratio, Craft craft, Dictionary<string, List<Copy>> aboard,
+		// What a result for the subject would earn, and whether that's enough to run it for: at least 'least'. 'want': an
+		// active contract asks for it, so it runs even if it's worth little, and for a survey even as a copy. 'refused': the
+		// player discarded it on this craft. 'under': being worth less than 'least' is all that stops it.
+		static bool Weigh(ScienceSubject subject, float amount, float ratio, float least, Craft craft, Dictionary<string, List<Copy>> aboard,
 			Want want, out float value, out string why, out bool refused, out bool under)
 		{
 			List<Copy> copies;
@@ -767,7 +809,7 @@ namespace SudosPseudoScience
 			under = false;
 			string held = craft != null ? craft.HeldBack(subject.id, value) : null;
 			if (held != null) { why = held; refused = true; return false; }
-			bool worth = !copy && value >= 0.01f && value >= Settings.MinScience;
+			bool worth = !copy && value >= 0.01f && value >= least;
 			if (!worth && want != null && (want.EvenCopies || !copy))
 			{
 				why = value.ToString("0.0") + " science, for a contract: " + want.Contract;
@@ -781,7 +823,14 @@ namespace SudosPseudoScience
 				return false;
 			}
 			if (value < 0.01f) { why = "No science left here"; return false; }
-			if (value < Settings.MinScience) { why = "Only " + value.ToString("0.0") + " science"; under = true; return false; }
+			if (value < least)
+			{
+				why = "Only " + value.ToString("0.0") + " science";
+				if (value >= Settings.MinScience)
+					why += ", waiting for " + least.ToString("0.#");
+				under = true;
+				return false;
+			}
 			why = value.ToString("0.0") + " science";
 			return true;
 		}
@@ -822,7 +871,7 @@ namespace SudosPseudoScience
 			if (subject == null) { why = "No subject here"; return false; }
 			amount = data.dataAmount;
 			bool refused;
-			if (!Weigh(subject, amount, data.scienceValueRatio, craft, aboard, null, out value, out why, out refused, out under))
+			if (!Weigh(subject, amount, data.scienceValueRatio, Settings.MinScience, craft, aboard, null, out value, out why, out refused, out under))
 			{
 				// SCANsat counts less than 30% of the map as nothing yet.
 				if (why == "No science left here" && subject.science < subject.scienceCap - 0.01f)
@@ -952,7 +1001,7 @@ namespace SudosPseudoScience
 		{
 			foreach (IScienceDataContainer box in v.FindPartModulesImplementing<IScienceDataContainer>())
 			{
-				ScienceData[] data = box.GetData();
+				ScienceData[] data = DataIn(box);
 				if (data == null)
 					continue;
 				foreach (ScienceData d in data)
@@ -961,19 +1010,57 @@ namespace SudosPseudoScience
 						AddCopy(aboard, d.subjectID, d.dataAmount, d.scienceValueRatio, 1f);
 				}
 			}
-			if (transmissionQueue == null)
-				return;
-			foreach (ModuleDataTransmitter radio in v.FindPartModulesImplementing<ModuleDataTransmitter>())
+			AddSending(v, aboard);
+		}
+
+		// The results in an experiment or container. Null if another mod's fails to answer, so one broken part can't stop
+		// the whole look.
+		static ScienceData[] DataIn(IScienceDataContainer box)
+		{
+			try
 			{
-				List<ScienceData> queue = transmissionQueue.GetValue(radio) as List<ScienceData>;
-				if (queue == null)
-					continue;
-				foreach (ScienceData d in queue)
+				return box.GetData();
+			}
+			catch (Exception e)
+			{
+				Hooks.Warn(box, e);
+				return null;
+			}
+		}
+
+		// Every result a vessel's radios are sending home.
+		static void AddSending(Vessel v, Dictionary<string, List<Copy>> sending)
+		{
+			foreach (ModuleDataTransmitter radio in v.FindPartModulesImplementing<ModuleDataTransmitter>())
+				AddSending(radio, sending);
+			foreach (Handed h in handed)
+			{
+				if (h.Vessel == v)
+					AddCopy(sending, h.Subject, h.Copy.Amount, h.Copy.Ratio, h.Copy.Xmit);
+			}
+		}
+
+		// The result a radio is sending now, then the ones waiting in its queue. The game takes a result off the queue as its
+		// sending starts, and only counts its science once all of it is sent.
+		static void AddSending(ModuleDataTransmitter radio, Dictionary<string, List<Copy>> sending)
+		{
+			if (commStream != null && streamSent != null && radio.IsBusy())
+			{
+				RnDCommsStream now = commStream.GetValue(radio) as RnDCommsStream;
+				if (now != null && now.subject != null)
 				{
-					if (d == null || d == skip)
-						continue;
-					AddCopy(aboard, d.subjectID, d.dataAmount, d.scienceValueRatio, Sent(d));
+					float left = now.fileSize - (float)streamSent.GetValue(now);
+					if (left > 0.001f)
+						AddCopy(sending, now.subject.id, left, now.scienceValueRatio, Mathf.Clamp01(now.xmitValue));
 				}
+			}
+			List<ScienceData> queue = transmissionQueue != null ? transmissionQueue.GetValue(radio) as List<ScienceData> : null;
+			if (queue == null)
+				return;
+			foreach (ScienceData d in queue)
+			{
+				if (d != null)
+					AddCopy(sending, d.subjectID, d.dataAmount, d.scienceValueRatio, Sent(d));
 			}
 		}
 
@@ -1051,9 +1138,9 @@ namespace SudosPseudoScience
 				return;
 			foreach (ModuleScienceExperiment exp in exps)
 			{
-				if (!exp.Inoperable || !exp.resettableOnEVA || Count(exp) > 0)
+				if (!exp.Inoperable || !exp.resettableOnEVA)
 					continue;
-				if (Hooks.Of(exp).Kind != Kind.Stock || Settings.Disabled.Contains(exp.experimentID))
+				if (Hooks.Of(exp).Kind != Kind.Stock || Settings.Disabled.Contains(exp.experimentID) || Count(exp) > 0)
 					continue;
 				if (resetting != null && (bool)resetting.GetValue(exp))
 					continue;
@@ -1084,7 +1171,7 @@ namespace SudosPseudoScience
 
 		// "Send results home": the Transmit button's own path (ModuleScienceExperiment.sendDataToComms) for every result
 		// aboard that sending would earn at least the minimum return for. One send at a time, through the best antenna
-		// with a connection home, only if the batteries keep the charge asked for after it.
+		// with a connection home, and only as much as leaves the batteries the charge asked for: the rest waits.
 		void Transmit(Vessel v, List<ModuleScienceExperiment> exps)
 		{
 			IScienceDataTransmitter radio = ScienceUtil.GetBestTransmitter(v);
@@ -1110,7 +1197,15 @@ namespace SudosPseudoScience
 			List<IScienceDataContainer> from = new List<IScienceDataContainer>();
 			List<float> bonuses = new List<float>();
 			List<float> gains = new List<float>();
-			float mits = 0f;
+			// The charge there is to spend, and the least that a result left waiting for charge needs.
+			double spare = double.PositiveInfinity;
+			double waiting = 0.0;
+			if (!CheatOptions.InfiniteElectricity)
+			{
+				double charge, capacity;
+				v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out charge, out capacity, true);
+				spare = charge - capacity * Settings.TransmitReserve / 100.0;
+			}
 			float multiplier = HighLogic.CurrentGame.Parameters.Career.ScienceGainMultiplier;
 			foreach (IScienceDataContainer box in v.FindPartModulesImplementing<IScienceDataContainer>())
 			{
@@ -1123,16 +1218,7 @@ namespace SudosPseudoScience
 				if (held != null && (Settings.Disabled.Contains(held.experimentID) ||
 					(Hooks.Of(held).Kind == Kind.Unsupported && !Settings.Unsupported)))
 					continue;
-				ScienceData[] data;
-				try
-				{
-					data = box.GetData();
-				}
-				catch (Exception e)
-				{
-					Hooks.Warn(box, e);
-					continue;
-				}
+				ScienceData[] data = DataIn(box);
 				// The player hasn't chosen yet in the results window.
 				if (data == null || data.Length == 0 || Open(data))
 					continue;
@@ -1155,26 +1241,26 @@ namespace SudosPseudoScience
 					float sent = Gain(d.dataAmount, ratio, Mathf.Clamp01(d.baseTransmitValue * bonus), s, science);
 					if (home < 0.01f || sent < 0.01f || sent < home * Settings.TransmitMin / 100f - 0.0001f)
 						continue;
+					double cost = SendCost(radio, d.dataAmount);
+					if (cost > spare)
+					{
+						if (waiting <= 0.0 || cost < waiting)
+							waiting = cost;
+						continue;
+					}
+					spare -= cost;
 					earned[s.id] = science + sent;
 					batch.Add(d);
 					bonuses.Add(bonus);
 					from.Add(box);
 					gains.Add(sent * multiplier);
-					mits += d.dataAmount;
 				}
 			}
 			if (batch.Count == 0)
-				return;
-			if (!CheatOptions.InfiniteElectricity)
 			{
-				double charge, capacity;
-				v.GetConnectedResourceTotals(PartResourceLibrary.ElectricityHashcode, out charge, out capacity, true);
-				double cost = mits * radio.DataResourceCost;
-				if (charge - cost < capacity * Settings.TransmitReserve / 100.0)
-				{
-					Sending = "Waiting for charge: sending needs " + cost.ToString("0") + " EC and keeping " + Settings.TransmitReserve.ToString("0") + "%";
-					return;
-				}
+				if (waiting > 0.0)
+					Sending = "Waiting for charge: sending needs " + waiting.ToString("0") + " EC and keeping " + Settings.TransmitReserve.ToString("0") + "%";
+				return;
 			}
 			// As the results window does on opening: the radio sends base x bonus, and a result never shown there has 0.
 			for (int i = 0; i < batch.Count; i++)
@@ -1188,8 +1274,11 @@ namespace SudosPseudoScience
 				Debug.LogWarning("[SudosPseudoScience] Couldn't send results home: " + e.Message);
 				return;
 			}
+			bool readable = radio is ModuleDataTransmitter;
 			for (int i = 0; i < batch.Count; i++)
 			{
+				if (!readable)
+					HandedOver(radio, v, batch[i]);
 				try
 				{
 					// As after the Transmit button: the experiment is emptied, used up if it can't run again, and cools down.
@@ -1206,6 +1295,44 @@ namespace SudosPseudoScience
 					Notes.Add(batch[i].title, "sending " + gains[i].ToString("0.0") + " science");
 			}
 			Sending = "Sending " + batch.Count + (batch.Count == 1 ? " result" : " results") + " home";
+		}
+
+		// The charge sending a result takes. The game's antennas charge for whole packets, the last one too.
+		static double SendCost(IScienceDataTransmitter radio, float amount)
+		{
+			ModuleDataTransmitter m = radio as ModuleDataTransmitter;
+			if (m != null && m.packetSize > 0f)
+				return Mathf.CeilToInt(amount / m.packetSize) * m.packetResourceCost;
+			return amount * radio.DataResourceCost;
+		}
+
+		static void HandedOver(IScienceDataTransmitter radio, Vessel v, ScienceData d)
+		{
+			Handed h = new Handed();
+			h.Radio = radio;
+			h.Vessel = v;
+			h.Subject = d.subjectID;
+			h.Copy.Amount = d.dataAmount;
+			h.Copy.Ratio = d.scienceValueRatio;
+			h.Copy.Xmit = Sent(d);
+			h.At = Time.unscaledTime;
+			handed.Add(h);
+		}
+
+		// Whether another mod's antenna is done with what it was handed. It gets 2 seconds to start.
+		static bool Done(Handed h)
+		{
+			if (h.Vessel == null || (h.Radio as UnityEngine.Object) == null)
+				return true;
+			try
+			{
+				return Time.unscaledTime - h.At > 2f && !h.Radio.IsBusy();
+			}
+			catch (Exception e)
+			{
+				Hooks.Warn(h.Radio, e);
+				return true;
+			}
 		}
 
 		// The transmit bonus the results window gives a result (ExperimentResultDialogPage): 1, plus CommNet's bonus for
@@ -1235,24 +1362,18 @@ namespace SudosPseudoScience
 		// The science each subject will have once what's on its way home by radio has arrived.
 		static Dictionary<string, float> QueuedScience(Vessel v)
 		{
+			Dictionary<string, List<Copy>> sending = new Dictionary<string, List<Copy>>();
+			AddSending(v, sending);
 			Dictionary<string, float> earned = new Dictionary<string, float>();
-			if (transmissionQueue == null)
-				return earned;
-			foreach (ModuleDataTransmitter radio in v.FindPartModulesImplementing<ModuleDataTransmitter>())
+			foreach (KeyValuePair<string, List<Copy>> kv in sending)
 			{
-				List<ScienceData> queue = transmissionQueue.GetValue(radio) as List<ScienceData>;
-				if (queue == null)
+				ScienceSubject s = ResearchAndDevelopment.GetSubjectByID(kv.Key);
+				if (s == null)
 					continue;
-				foreach (ScienceData d in queue)
-				{
-					ScienceSubject s = d != null ? ResearchAndDevelopment.GetSubjectByID(d.subjectID) : null;
-					if (s == null)
-						continue;
-					float science;
-					if (!earned.TryGetValue(s.id, out science))
-						science = s.science;
-					earned[s.id] = science + Gain(d.dataAmount, d.scienceValueRatio > 0f ? d.scienceValueRatio : 1f, Sent(d), s, science);
-				}
+				float science = s.science;
+				foreach (Copy c in kv.Value)
+					science += Gain(c.Amount, c.Ratio, c.Xmit, s, science);
+				earned[s.id] = science;
 			}
 			return earned;
 		}
@@ -1458,6 +1579,7 @@ namespace SudosPseudoScience
 		void ForgetFinished()
 		{
 			float now = Time.unscaledTime;
+			handed.RemoveAll(Done);
 			List<PartModule> done = new List<PartModule>();
 			List<PartModule> failed = new List<PartModule>();
 			foreach (KeyValuePair<PartModule, Pending> kv in pending)
@@ -1468,7 +1590,7 @@ namespace SudosPseudoScience
 				{
 					done.Add(m);
 				}
-				else if (Count(m) > 0 || (p.Verify && Arrived(p)))
+				else if (Holding(m) || (p.Verify && Arrived(p)))
 				{
 					done.Add(m);
 					if (p.ForLab)
@@ -1513,6 +1635,20 @@ namespace SudosPseudoScience
 		{
 			IScienceDataContainer box = m as IScienceDataContainer;
 			return box != null ? box.GetScienceCount() : 0;
+		}
+
+		// The same for a run being waited on, where an experiment that doesn't answer has given nothing yet.
+		static bool Holding(PartModule m)
+		{
+			try
+			{
+				return Count(m) > 0;
+			}
+			catch (Exception e)
+			{
+				Hooks.Warn(m, e);
+				return false;
+			}
 		}
 
 		static string PartTitle(PartModule m)

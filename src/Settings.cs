@@ -23,6 +23,10 @@ namespace SudosPseudoScience
 		public static float Interval;
 		// Run experiments that only work once (Mystery Goo, Materials Bay).
 		public static bool OneShot;
+		// Only run those if the result is worth at least OneShotLeast, so they aren't used up where they earn little.
+		// MinScience still counts too.
+		public static bool OneShotLimit;
+		public static float OneShotLeast;
 		// Move results out of experiments into a science container, so they can run again elsewhere.
 		public static bool Collect;
 		// Also move one-shot results. The game then marks those experiments used up until they're cleaned.
@@ -99,6 +103,8 @@ namespace SudosPseudoScience
 			MinScience = 1f;
 			Interval = 1f;
 			OneShot = true;
+			OneShotLimit = false;
+			OneShotLeast = 10f;
 			Unsupported = false;
 			Collect = true;
 			CollectOneShot = false;
@@ -129,6 +135,8 @@ namespace SudosPseudoScience
 			n.TryGetValue("minScience", ref MinScience);
 			n.TryGetValue("interval", ref Interval);
 			n.TryGetValue("oneShot", ref OneShot);
+			n.TryGetValue("oneShotLimit", ref OneShotLimit);
+			n.TryGetValue("oneShotLeast", ref OneShotLeast);
 			n.TryGetValue("unsupportedMods", ref Unsupported);
 			n.TryGetValue("collect", ref Collect);
 			n.TryGetValue("collectOneShot", ref CollectOneShot);
@@ -155,6 +163,7 @@ namespace SudosPseudoScience
 					Disabled.Add(id);
 			}
 			MinScience = Mathf.Clamp(MinScience, 0f, 100f);
+			OneShotLeast = Mathf.Clamp(OneShotLeast, 1f, 500f);
 			Interval = Mathf.Clamp(Interval, 0.25f, 10f);
 			TransmitMin = Mathf.Clamp(Mathf.Round(TransmitMin), 1f, 100f);
 			TransmitReserve = Mathf.Clamp(Mathf.Round(TransmitReserve), 0f, 100f);
@@ -166,6 +175,8 @@ namespace SudosPseudoScience
 			n.AddValue("minScience", MinScience.ToString("0.##"));
 			n.AddValue("interval", Interval.ToString("0.##"));
 			n.AddValue("oneShot", OneShot);
+			n.AddValue("oneShotLimit", OneShotLimit);
+			n.AddValue("oneShotLeast", OneShotLeast.ToString("0.##", CultureInfo.InvariantCulture));
 			n.AddValue("unsupportedMods", Unsupported);
 			n.AddValue("collect", Collect);
 			n.AddValue("collectOneShot", CollectOneShot);
@@ -321,6 +332,8 @@ namespace SudosPseudoScience
 			Line(b, "minScience", "1", "Minimum science per experiment: one runs only if its result is worth at least this much. 0 to 100.");
 			Line(b, "interval", "1", "Seconds between looks for new science. 0.25 to 10.");
 			Line(b, "oneShot", "True", "Run one-shot experiments, such as Mystery Goo and the Materials Bay. Each runs once.");
+			Line(b, "oneShotLimit", "False", "Only run one-shot experiments worth at least oneShotLeast, so they aren't used up where they earn little.");
+			Line(b, "oneShotLeast", "10", "What a one-shot experiment's result must be worth while oneShotLimit is True. minScience still counts too. 1 to 500.");
 			Line(b, "unsupportedMods", "False", "Run unsupported mod experiments: experiments from mods without built-in support, run by pressing their own button. Only real science; their own window always opens.");
 			Line(b, "eva", "True", "Run experiments on EVA: EVA reports, surface samples and EVA kit experiments.");
 			Line(b, "evaGroundOnly", "True", "On EVA, not while the kerbal is on a ladder or tumbling.");
