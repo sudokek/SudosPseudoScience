@@ -388,6 +388,8 @@ namespace SudosPseudoScience
 		{
 			Toggle(ref Settings.Messages, "Show messages",
 				"A few lines beside the toolbar button for the science just run. They fade on their own.");
+			Sub(ref Settings.MessagesUnder, Settings.Messages, "Also for results under your minimum",
+				"Results worth less than your minimum science aren't run. This shows one line for each, with no sound, so you can run it yourself.");
 			Toggle(ref Settings.StopWarp, "Stop time warp for new science",
 				"Drops out of warp when an experiment would earn science here.");
 			Toggle(ref Settings.AlertWhenOff, "When switched off, say when science is ready",

@@ -65,6 +65,8 @@ namespace SudosPseudoScience
 		public static bool ResultsWindow;
 		// A few fading lines beside the toolbar button for the science just run (see Notes).
 		public static bool Messages;
+		// Also a line, once and without the sound, for a result that isn't run because it's worth less than MinScience.
+		public static bool MessagesUnder;
 		// Experiments switched off, by experiment id (e.g. crewReport, mysteryGoo).
 		public static readonly HashSet<string> Disabled = new HashSet<string>();
 
@@ -115,6 +117,7 @@ namespace SudosPseudoScience
 			StopWarp = false;
 			ResultsWindow = false;
 			Messages = true;
+			MessagesUnder = false;
 			Disabled.Clear();
 		}
 
@@ -144,6 +147,7 @@ namespace SudosPseudoScience
 			n.TryGetValue("stopWarp", ref StopWarp);
 			n.TryGetValue("resultsWindow", ref ResultsWindow);
 			n.TryGetValue("messages", ref Messages);
+			n.TryGetValue("messagesUnder", ref MessagesUnder);
 			string off = "";
 			if (n.TryGetValue("disabled", ref off))
 			{
@@ -180,6 +184,7 @@ namespace SudosPseudoScience
 			n.AddValue("stopWarp", StopWarp);
 			n.AddValue("resultsWindow", ResultsWindow);
 			n.AddValue("messages", Messages);
+			n.AddValue("messagesUnder", MessagesUnder);
 			List<string> off = new List<string>(Disabled);
 			off.Sort();
 			n.AddValue("disabled", string.Join(",", off.ToArray()));
@@ -333,6 +338,7 @@ namespace SudosPseudoScience
 			Line(b, "labCopies", "False", "Run copies of results for a crewed lab that hasn't studied them, even if worth nothing to R&D, and give them to it.");
 			Heading(b, "Alerts");
 			Line(b, "messages", "True", "Show messages: a line beside the toolbar button for each experiment run, fading on its own.");
+			Line(b, "messagesUnder", "False", "Also show a message, once and with no sound, for a result that isn't run because it's worth less than minScience.");
 			Line(b, "stopWarp", "False", "Stop time warp when there's new science to take, from any warp mod too.");
 			Line(b, "alertWhenOff", "True", "While switched off, say when there's new science: a line by the toolbar button, a blink of the button and the sound.");
 			Line(b, "sound", "True", "Play a short chime for new science, run or ready, at most every few seconds.");

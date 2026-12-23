@@ -6,14 +6,14 @@ For Kerbal Space Program 1.12.5. Needs **ToolbarController** and **ClickThroughB
 
 ## What you see
 
-Each time it runs an experiment, a line appears beside the toolbar button with what the result is worth (**Show messages**). Each line fades away on its own a few seconds after it appears, and isn't shown again. While your mouse is over the list, they all stay, new ones too. The small arrow by the newest line folds the list down to that line. The result stays in the experiment, as if you'd run it and kept it. Lines also say when a result is sent home, an experiment is restored or a copy goes to a lab, if you've switched those on.
+Each time it runs an experiment, a line appears beside the toolbar button with what the result is worth (**Show messages**). Each line fades away on its own a few seconds after it appears, and isn't shown again. While your mouse is over the list, they all stay, new ones too. The small arrow by the newest line folds the list down to that line. The result stays in the experiment, as if you'd run it and kept it. Lines also say when a result is sent home, an experiment is restored, a copy goes to a lab or a result is under your minimum, if you've switched those on.
 
 If you'd rather choose for each one, switch on **Open the game's results window**. Each result then opens in KSP's results window, the same as if you'd clicked the experiment yourself, and you keep it, send it home or discard it there. Until you choose, the mod leaves that result alone. While a result is waiting in that window, the mod never moves it into a container.
 
 ## What it won't do
 
 - **Take a result you already have.** It never runs a second copy of a result that's already aboard, in a container, or being sent home. The game pays less for each copy: a second Mystery Goo at the launch pad earns about 0.7 science after the first one's 3.0, and it uses up a canister. The window shows what a copy would earn, so you can run one yourself if it's worth it to you. The only exceptions are ones you switch on: a survey contract's experiment at its waypoint, and copies for a crewed lab.
-- **Take a result worth less than your minimum.**
+- **Take a result worth less than your minimum.** It can tell you about those instead, if you switch that on under [Alerts](#the-window).
 - **Run a result you discarded again** on that craft, unless you tell that craft to ask again. See [Results you discard](#results-you-discard).
 - **Cheat.** Experiments run the same way as when you click them:
   - **Surface samples** need a kerbal on EVA with their feet on the ground, and the facility upgrade the game asks for.
@@ -78,6 +78,7 @@ If you'd rather choose for each one, switch on **Open the game's results window*
 | Setting | Default | What it does |
 |---|---|---|
 | Show messages | on | A line beside the toolbar button for each experiment run, fading on its own. |
+| ↳ Also for results under your minimum | off | A line, with no sound, for a result that isn't run because it's worth less than your minimum science, so you can run it yourself. Each result is shown once, until you leave or reload the flight. While automatic science is off, this also needs **When switched off, say when science is ready**. |
 | Stop time warp for new science | off | Drops out of warp when there's new science here. That includes warp from BetterTimeWarp and similar mods, the stock "warp to", and MechJeb's warp helper. |
 | When switched off, say when science is ready | on | While automatic science is off, new science here gets a line by the toolbar button, a blink of the button and the sound, so you can run it yourself. |
 | Play a sound for new science | on | A short chime when science is run, or ready while switched off. At most once every 5 seconds, at the game's interface volume. |

@@ -2,8 +2,8 @@ using System.Reflection;
 
 [assembly: AssemblyTitle("SudosPseudoScience")]
 [assembly: AssemblyDescription("Run pseudo science with Sudo's Pseudo Science techniques!")]
-[assembly: AssemblyVersion("1.0.0.0")]
-[assembly: AssemblyFileVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.1.0.0")]
+[assembly: AssemblyFileVersion("1.1.0.0")]
 [assembly: AssemblyInformationalVersion(SudosPseudoScience.Mod.VERSION)]
 
 [assembly: KSPAssembly("SudosPseudoScience", 1, 0)]

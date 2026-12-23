@@ -17,7 +17,7 @@ namespace SudosPseudoScience
 		public const string NAME = "Sudo's Pseudo Science";
 		public const string AUTHOR = "sudokek";
 		// Shown at the bottom of the settings window. Keep SudosPseudoScience.version and AssemblyInfo in step with it.
-		public const string VERSION = "1.0";
+		public const string VERSION = "1.1";
 		public const string ICONS = "SudosPseudoScience/Icons/";
 	}
 
@@ -119,6 +119,8 @@ namespace SudosPseudoScience
 		HashSet<string> lastReady = new HashSet<string>();
 		Vessel readyOn;
 		float blinkUntil;
+		// Results under the minimum science already told about, so each gets one line a flight scene.
+		readonly HashSet<string> toldUnder = new HashSet<string>();
 		// Kerbalism's experiments: ones seen switched on, ones switched off since (by the player or their own scripts,
 		// and left off), and ones just started, until they show as on.
 		readonly HashSet<PartModule> seenOn = new HashSet<PartModule>();
@@ -415,10 +417,11 @@ namespace SudosPseudoScience
 				string why;
 				Want want;
 				bool lab;
+				bool under;
 				bool ok;
 				try
 				{
-					ok = Check(exp, h, v, sit, craft, aboard, wants, forLab, out subject, out value, out why, out want, out lab);
+					ok = Check(exp, h, v, sit, craft, aboard, wants, forLab, out subject, out value, out why, out want, out lab, out under);
 				}
 				catch (Exception e)
 				{
@@ -429,6 +432,7 @@ namespace SudosPseudoScience
 					why = h.Kind == Kind.Stock ? "Couldn't read this experiment" : "Couldn't read this mod's experiment";
 					want = null;
 					lab = false;
+					under = false;
 					ok = false;
 				}
 				Row row = new Row();
@@ -458,6 +462,10 @@ namespace SudosPseudoScience
 						ran++;
 					}
 				}
+				else if (under && (canAct || !act))
+				{
+					Under(subject, row.Title, value);
+				}
 				Rows.Add(row);
 			}
 			for (int i = 0; i < scans.Count; i++)
@@ -469,10 +477,11 @@ namespace SudosPseudoScience
 				float amount;
 				float value;
 				string why;
+				bool under;
 				bool ok;
 				try
 				{
-					ok = CheckScan(m, h, id, craft, aboard, out subject, out amount, out value, out why);
+					ok = CheckScan(m, h, id, craft, aboard, out subject, out amount, out value, out why, out under);
 				}
 				catch (Exception e)
 				{
@@ -480,6 +489,7 @@ namespace SudosPseudoScience
 					subject = null;
 					amount = value = 0f;
 					why = "Couldn't read this experiment";
+					under = false;
 					ok = false;
 				}
 				Row row = new Row();
@@ -501,6 +511,10 @@ namespace SudosPseudoScience
 						row.Status = "Running: " + why;
 						ran++;
 					}
+				}
+				else if (under && (canAct || !act))
+				{
+					Under(subject, row.Title, value);
 				}
 				Rows.Add(row);
 			}
@@ -534,6 +548,16 @@ namespace SudosPseudoScience
 				Notes.Add(title, value.ToString("0.0") + " science ready");
 			blinkUntil = Time.unscaledTime + 5f;
 			Chime.Play(sound);
+		}
+
+		// A result left alone only because it's worth less than the minimum: one line, with no blink and no chime. While
+		// switched off, only if the player is told about ready science too. Not for one that would show as 0.0.
+		void Under(ScienceSubject subject, string title, float value)
+		{
+			if (!Settings.Messages || !Settings.MessagesUnder || value < 0.05f || (!Settings.Enabled && !Settings.AlertWhenOff))
+				return;
+			if (toldUnder.Add(subject.id))
+				Notes.AddUnder(string.IsNullOrEmpty(subject.title) ? title : subject.title, value);
 		}
 
 		// Kerbalism's experiments: each switched on, as its Start button does, unless it's switched off here, broken,
@@ -618,12 +642,13 @@ namespace SudosPseudoScience
 		// Every rule a player's own click would have to pass, plus the ones that keep it from wasting experiments.
 		bool Check(ModuleScienceExperiment exp, Hooks h, Vessel v, ExperimentSituations sit, Craft craft,
 			Dictionary<string, List<Copy>> aboard, List<Want> wants, HashSet<string> forLab,
-			out ScienceSubject subject, out float value, out string why, out Want want, out bool lab)
+			out ScienceSubject subject, out float value, out string why, out Want want, out bool lab, out bool under)
 		{
 			subject = null;
 			value = 0f;
 			want = null;
 			lab = false;
+			under = false;
 			// A real experiment the game knows, so its result is science and not something else a mod calls an experiment.
 			ScienceExperiment e = exp.experiment;
 			if (e == null) { why = "Not set up"; return false; }
@@ -684,7 +709,7 @@ namespace SudosPseudoScience
 			if (subject == null) { why = "No subject here"; return false; }
 			want = WantFor(wants, e, subject, aboard);
 			bool refused;
-			if (Weigh(subject, Amount(exp), exp.scienceValueRatio, craft, aboard, want, out value, out why, out refused))
+			if (Weigh(subject, Amount(exp), exp.scienceValueRatio, craft, aboard, want, out value, out why, out refused, out under))
 				return true;
 			want = null;
 			// Not worth running for R&D, but a crewed lab that hasn't studied it would take a copy. Never a one-shot
@@ -730,15 +755,16 @@ namespace SudosPseudoScience
 
 		// What a result for the subject would earn, and whether that's enough to run it for. 'want': an active contract
 		// asks for it, so it runs even if it's worth little, and for a survey even as a copy. 'refused': the player
-		// discarded it on this craft.
+		// discarded it on this craft. 'under': being worth less than the minimum is all that stops it.
 		static bool Weigh(ScienceSubject subject, float amount, float ratio, Craft craft, Dictionary<string, List<Copy>> aboard,
-			Want want, out float value, out string why, out bool refused)
+			Want want, out float value, out string why, out bool refused, out bool under)
 		{
 			List<Copy> copies;
 			aboard.TryGetValue(subject.id, out copies);
 			bool copy = copies != null && copies.Count > 0;
 			value = Worth(amount, ratio, subject, copies);
 			refused = false;
+			under = false;
 			string held = craft != null ? craft.HeldBack(subject.id, value) : null;
 			if (held != null) { why = held; refused = true; return false; }
 			bool worth = !copy && value >= 0.01f && value >= Settings.MinScience;
@@ -755,7 +781,7 @@ namespace SudosPseudoScience
 				return false;
 			}
 			if (value < 0.01f) { why = "No science left here"; return false; }
-			if (value < Settings.MinScience) { why = "Only " + value.ToString("0.0") + " science"; return false; }
+			if (value < Settings.MinScience) { why = "Only " + value.ToString("0.0") + " science"; under = true; return false; }
 			why = value.ToString("0.0") + " science";
 			return true;
 		}
@@ -778,11 +804,12 @@ namespace SudosPseudoScience
 
 		// SCANsat's analysis: worth what the map covered so far would earn, less what's been earned already.
 		bool CheckScan(PartModule m, ScanHooks h, string id, Craft craft, Dictionary<string, List<Copy>> aboard,
-			out ScienceSubject subject, out float amount, out float value, out string why)
+			out ScienceSubject subject, out float amount, out float value, out string why, out bool under)
 		{
 			subject = null;
 			amount = 0f;
 			value = 0f;
+			under = false;
 			if (Settings.Disabled.Contains(id)) { why = "Switched off"; return false; }
 			if (pending.ContainsKey(m)) { why = "Running"; return false; }
 			if (BackingOff(m, out why)) return false;
@@ -795,7 +822,7 @@ namespace SudosPseudoScience
 			if (subject == null) { why = "No subject here"; return false; }
 			amount = data.dataAmount;
 			bool refused;
-			if (!Weigh(subject, amount, data.scienceValueRatio, craft, aboard, null, out value, out why, out refused))
+			if (!Weigh(subject, amount, data.scienceValueRatio, craft, aboard, null, out value, out why, out refused, out under))
 			{
 				// SCANsat counts less than 30% of the map as nothing yet.
 				if (why == "No science left here" && subject.science < subject.scienceCap - 0.01f)

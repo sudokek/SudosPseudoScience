@@ -13,6 +13,8 @@ namespace SudosPseudoScience
 		const float FADE = 2f;
 		const int ID = 0x48530C2;
 		public const string FOLD = "notes";
+		const string GREEN = "#8fe08f";
+		const string AMBER = "#e0b45c";
 
 		class Note
 		{
@@ -46,8 +48,19 @@ namespace SudosPseudoScience
 		// A line with its own ending in green, such as "sending 4.0 science" or "restored".
 		public static void Add(string what, string tail)
 		{
+			Add(what, tail, GREEN);
+		}
+
+		// A result left alone because it's worth less than the minimum: in amber, so it doesn't look like one that ran.
+		public static void AddUnder(string what, float value)
+		{
+			Add(what, value.ToString("0.0") + " science, under your minimum", AMBER);
+		}
+
+		static void Add(string what, string tail, string color)
+		{
 			Note n = new Note();
-			n.Text = what + "  <color=#8fe08f>" + tail + "</color>";
+			n.Text = what + "  <color=" + color + ">" + tail + "</color>";
 			n.Plain = what + "  " + tail;
 			n.At = Time.unscaledTime;
 			notes.Insert(0, n);

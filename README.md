@@ -1,6 +1,7 @@
 # Sudo's Pseudo Science
 
-A KSP 1.12.5 mod that runs science experiments automatically. The player-facing README is [GameData/SudosPseudoScience/README.md](GameData/SudosPseudoScience/README.md).
+A KSP 1.12.5 mod that runs science experiments automatically.
+CurseForge https://www.curseforge.com/kerbal/ksp-mods/sps
 
 - `src/`: the C#.
   - `Sampler.cs` holds the rules and does the running, collecting, cleaning, sending home, restoring and lab copies. It also watches the game's results window for discards.
