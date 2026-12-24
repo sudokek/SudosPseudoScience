@@ -42,6 +42,8 @@ powershell -File build.ps1
 
 This finds KSP in your Steam libraries and compiles against it with the .NET Framework compiler that comes with Windows. For a copy outside Steam, add `-Ksp "<your KSP folder>"`. ToolbarController and ClickThroughBlocker have to be installed in that game for the build, even though players can do without them. Add `-Install` to copy the mod into that game's GameData. Installing never overwrites `PluginData`, so players keep their settings.
 
+Publishing a release on GitHub also uploads its zip to CurseForge, with the release notes as the changelog (`.github/workflows/curseforge.yml`).
+
 ## How experiments are run
 
 It never builds a result itself. Stock experiments are described here; other mods follow below. With the results window off (the default), an experiment runs through KSP's `gatherData`, the routine staging uses, without the window. With it on, it runs through its own `DeployExperiment`, exactly what a click does, and its result opens in the game's results window. Either way it runs only after passing the same checks a click would:

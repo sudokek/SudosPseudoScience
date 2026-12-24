@@ -1,0 +1,61 @@
+# Uploads a release's zip to CurseForge when the release is published on GitHub, with its notes as the changelog.
+# Needs a repository secret named CURSEFORGE_TOKEN: a token from CurseForge's API Tokens page.
+# If an upload fails, run it again from the Actions tab with the release's tag.
+name: CurseForge
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to upload, such as 1.2
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+      PROJECT: 1888525
+    steps:
+      - name: Get the release
+        run: |
+          gh release download "$TAG" --pattern '*.zip' --dir zip
+          if [ "$(ls zip | wc -l)" -ne 1 ]; then
+            echo "::error::Release $TAG needs exactly one zip"
+            exit 1
+          fi
+          gh release view "$TAG" --json body,isPrerelease,tagName --jq '{
+            changelog: .body,
+            changelogType: "markdown",
+            displayName: ("Sudo\u0027s Pseudo Science " + .tagName),
+            gameVersionNames: ["1.12.0", "1.12.1", "1.12.2", "1.12.3", "1.12.4", "1.12.5"],
+            releaseType: (if .isPrerelease then "beta" else "release" end)
+          }' > metadata.json
+          cat metadata.json
+
+      - name: Upload it to CurseForge
+        env:
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+        run: |
+          if [ -z "$CURSEFORGE_TOKEN" ]; then
+            echo "::error::The repository has no CURSEFORGE_TOKEN secret"
+            exit 1
+          fi
+          code=$(curl -sS --max-time 300 -o reply.txt -w '%{http_code}' \
+            -H "X-Api-Token: $CURSEFORGE_TOKEN" \
+            -F 'metadata=<metadata.json' \
+            -F "file=@$(ls zip/*.zip)" \
+            "https://www.curseforge.com/api/projects/$PROJECT/upload-file")
+          cat reply.txt; echo
+          if [ "$code" != 200 ] || ! jq -e .id reply.txt > /dev/null; then
+            echo "::error::CurseForge didn't take the file (HTTP $code)"
+            exit 1
+          fi
